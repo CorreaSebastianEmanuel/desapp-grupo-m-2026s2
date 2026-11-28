@@ -503,6 +503,10 @@ defmodule FootballMarket.Catalog do
           count + 1
         end)
 
+      if is_binary(provider) do
+        ensure_media_scope!(snapshot, league, season, provider)
+      end
+
       %{
         provider: provider,
         league_id: league.id,
@@ -514,6 +518,38 @@ defmodule FootballMarket.Catalog do
   end
 
   # --- Private Query & Import Helpers ---
+
+  # Source bindings reference a season scope whose first observation is required
+  # by a deferred foreign key. Create both from the accepted catalog atomically.
+  defp ensure_media_scope!(snapshot, league, season, provider) do
+    Repo.query!(
+      """
+      WITH new_scope AS (
+        INSERT INTO catalog_ingestion_scopes
+          (id, league_code, start_year, end_year, league_id, season_id, revision, latest_observation_id)
+        VALUES (gen_random_uuid(), $1, $2, $3, $4, $5, 1, gen_random_uuid())
+        ON CONFLICT (league_code, start_year, end_year) DO NOTHING
+        RETURNING id, latest_observation_id, revision
+      )
+      INSERT INTO catalog_ingestion_observations
+        (id, scope_id, revision, operation, provider, retrieved_at, accepted_at,
+         canonical_version, delivery_digest, canonical_delivery, counts)
+      SELECT latest_observation_id, id, revision, 'catalog', $6, now(), now(),
+             1, sha256(convert_to($7::jsonb::text, 'UTF8')), $7::jsonb, $8::jsonb
+      FROM new_scope
+      """,
+      [
+        league.code,
+        season.start_year,
+        season.end_year,
+        Ecto.UUID.dump!(league.id),
+        Ecto.UUID.dump!(season.id),
+        provider,
+        snapshot,
+        %{teams: length(snapshot.teams), players: length(snapshot.players)}
+      ]
+    )
+  end
 
   defp ensure_league!(code) do
     case get_league_by_code(code) do

@@ -105,6 +105,28 @@ defmodule FootballMarket.CatalogTest do
     assert {:ok, [found]} = Catalog.search_local_players("Haaland")
     assert found.display_name == "Erling Haaland"
 
+    search_response =
+      Jason.encode!([%{suggestions: [%{type: "player", id: 737_066, name: found.display_name}]}])
+
+    profile_response =
+      ~s(<script id="__NEXT_DATA__">{"props":{"pageProps":{"data":{"id":737066,"recentMatches":[]}}}}</script>)
+
+    fetch = fn url, _, _ ->
+      body = if String.contains?(url, "/search/"), do: search_response, else: profile_response
+      {:ok, %{status: 200, body: body}}
+    end
+
+    assert {:ok, _} =
+             FootballMarket.Sync.sync_player_statistics(
+               found.id,
+               summary.season_id,
+               "fotmob-public-html",
+               http_get: fetch
+             )
+
+    assert Catalog.get_profiles([found.id])[found.id].photo ==
+             "https://images.fotmob.com/image_resources/playerimages/737066.png"
+
     # Scouting with no configured scopes returns :unavailable cleanly
     assert {:ok, [], %{state: :unavailable}} = Catalog.search_players("Unknown Player")
     assert {:ok, "Líonel Messi", "lionel messi"} = Scouting.normalize_name("  Líonel   Messi ")

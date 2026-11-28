@@ -201,6 +201,7 @@ defmodule FootballMarketWeb.WorkspaceComponents do
   attr :profile, :map, default: nil
   attr :card, :map, default: nil
   attr :quote, :map, default: nil
+  attr :quote_window, :any, default: nil
   attr :error, :string, default: nil
   attr :request_key, :string, required: true
   attr :credit_balance, :any, default: nil
@@ -264,6 +265,49 @@ defmodule FootballMarketWeb.WorkspaceComponents do
       </header>
       <div class="player-detail-grid">
         <div class="player-analysis">
+          <section :if={is_map(@quote_window)} id="quote-window" class="surface-panel">
+            <h2>Partidos de la cotización actual</h2>
+            <p>
+              Del {Calendar.strftime(@quote_window.from, "%d/%m/%Y")} al {Calendar.strftime(
+                @quote_window.to,
+                "%d/%m/%Y"
+              )} · {case length(@quote_window.performances) do
+                1 -> "1 partido"
+                n -> "#{n} partidos"
+              end}
+            </p>
+            <div
+              class="table-scroll"
+              tabindex="0"
+              role="region"
+              aria-label="Estadísticas de los partidos de la cotización"
+            >
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col">Fecha (UTC)</th>
+                    <th
+                      :for={metric <- [:minutes_played | FootballMarket.Statistics.metrics()]}
+                      scope="col"
+                    >
+                      {metric_name(metric)}
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  <tr :for={row <- @quote_window.performances}>
+                    <th scope="row">{Calendar.strftime(row.match.kickoff_at, "%d/%m/%Y")}</th>
+                    <td :for={metric <- [:minutes_played | FootballMarket.Statistics.metrics()]}>
+                      {Map.fetch!(row, metric) || "Sin dato"}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </section>
+          <p :if={@quote_window == :unavailable} role="status">
+            No se pudieron cargar los partidos de la cotización actual.
+          </p>
           <section class="player-performance surface-panel">
             <div class="section-heading">
               <div>

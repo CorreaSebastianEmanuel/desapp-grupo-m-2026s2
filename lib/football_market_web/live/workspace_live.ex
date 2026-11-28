@@ -191,6 +191,7 @@ defmodule FootballMarketWeb.WorkspaceLive do
        statistics_wait: nil,
        card_error: nil,
        quote: nil,
+       quote_window: nil,
        quote_history: [],
        quote_history_unavailable: false,
        quote_date: "",
@@ -549,6 +550,7 @@ defmodule FootballMarketWeb.WorkspaceLive do
         |> assign(
           card: card,
           quote: quote,
+          quote_window: Quotes.performance_window(quote),
           quote_history: history,
           quote_history_unavailable: history_unavailable,
           quote_date: date_param,

@@ -332,6 +332,12 @@ defmodule FootballMarket.Statistics do
           do: from([p, _m] in query, where: p.season_id == ^bounds.season_id),
           else: query
 
+      query =
+        case Keyword.fetch(opts, :performance_ids) do
+          {:ok, ids} -> where(query, [p], p.id in ^ids)
+          :error -> query
+        end
+
       {:ok, Repo.all(query) |> Enrichment.overlay()}
     end
   end

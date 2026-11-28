@@ -443,6 +443,13 @@
       "profile": "unit"
     },
     {
+      "id": "2f65e8e9e89f25f031d449d1",
+      "runner": "exunit",
+      "file": "test/quotes_test.exs",
+      "case_id": "FootballMarket.QuotesTest:test the displayed quote window uses the saved performances even after a later import",
+      "profile": "integration"
+    },
+    {
       "id": "30c40ed977ab6ec5356839c9",
       "runner": "exunit",
       "file": "test/providers_sync_test.exs",

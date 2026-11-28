@@ -158,7 +158,7 @@ defmodule FootballMarketWeb.WorkspaceLiveTest do
   end
 
   test "shows a rejected purchase without a success confirmation" do
-    market = create_tradable_market!("1.00")
+    market = create_tradable_market!(nil)
     conn = with_browser_session(build_conn(), market.investor)
     {:ok, card, _} = live(conn, "/players?player_id=#{market.player.id}")
 

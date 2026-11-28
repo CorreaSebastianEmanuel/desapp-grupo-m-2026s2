@@ -8,6 +8,8 @@ defmodule FootballMarket.PortfolioTest do
     market = create_tradable_market!("1000.00")
     investor = actor_for(market.investor)
     admin = actor_for(market.admin)
+    assert {:ok, opening_balance} = Market.credit_balance(investor)
+    assert Decimal.equal?(opening_balance, 1100)
 
     assert {:ok, true} = Market.initial_recipient?(admin)
     assert {:ok, false} = Market.initial_recipient?(investor)
@@ -27,7 +29,7 @@ defmodule FootballMarket.PortfolioTest do
     assert {:ok, balance} = Market.credit_balance(investor)
 
     expected_balance =
-      Decimal.sub(Decimal.new("1000.00"), Decimal.mult(market.quote.unit_price, 3))
+      Decimal.sub(opening_balance, Decimal.mult(market.quote.unit_price, 3))
 
     assert Decimal.equal?(balance, expected_balance)
 

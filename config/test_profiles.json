@@ -261,6 +261,13 @@
       "profile": "unit"
     },
     {
+      "id": "18833998e94a16d60b1270ba",
+      "runner": "exunit",
+      "file": "test/accounts_test.exs",
+      "case_id": "FootballMarket.AccountsTest:test concurrent registrations issue one immutable welcome credit for the normalized email",
+      "profile": "integration"
+    },
+    {
       "id": "1af5e42917d20c4fc17a5d13",
       "runner": "exunit",
       "file": "test/football_market/ranking_cache_test.exs",
@@ -371,6 +378,13 @@
       "file": "test/scripts/sobelow_ci_test.py",
       "case_id": "test.scripts.sobelow_ci_test.SobelowCiTest.test_exception_requires_exact_rule_location_confidence_and_source_bytes",
       "profile": "unit"
+    },
+    {
+      "id": "278c744cce78bbeb988d103c",
+      "runner": "exunit",
+      "file": "test/accounts_test.exs",
+      "case_id": "FootballMarket.AccountsTest:test rolls back the account, password and grant when the spendable balance cannot be opened",
+      "profile": "integration"
     },
     {
       "id": "28409694384ceeaa120a495e",

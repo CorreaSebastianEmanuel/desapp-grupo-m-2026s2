@@ -18,6 +18,8 @@ defmodule FootballMarket.Market do
   defdelegate get_purchase(buyer_id, purchase_id), to: Trading
   defdelegate get_sale(seller_id, sale_id), to: Trading
   defdelegate credit_account(user_id, amount), to: Trading
+  defdelegate registration_credit_amount(), to: Trading
+  defdelegate open_registration_balance(user), to: Trading
 
   defdelegate portfolio(actor), to: Portfolio, as: :list
   defdelegate credit_balance(actor), to: Portfolio
@@ -66,6 +68,7 @@ defmodule FootballMarket.Market.Trading do
     Issuance,
     Purchase,
     Quote,
+    RegistrationCredit,
     Sale,
     TokenTransfer
   }
@@ -116,6 +119,22 @@ defmodule FootballMarket.Market.Trading do
       {issuance, quote} when not is_nil(quote) -> {:ok, issuance_evidence(issuance, quote)}
       _ -> Error.new(:inconsistent_state, :missing_original_quote)
     end
+  end
+
+  @doc "Starting balance in credits for each newly registered account."
+  def registration_credit_amount, do: 100
+
+  @doc "Records the welcome credit and opens the new account's spendable balance atomically."
+  def open_registration_balance(%User{id: user_id}) do
+    Repo.transaction(fn ->
+      credit =
+        Repo.insert!(%RegistrationCredit{
+          user_id: user_id,
+          amount: Decimal.new(registration_credit_amount())
+        })
+
+      credit!(nil, user_id, credit.amount, credit.inserted_at)
+    end)
   end
 
   @doc "Credits an account's spendable balance (e.g. funding a test or demo investor)."

@@ -4,6 +4,8 @@ defmodule FootballMarket.AccountsTest do
 
   alias FootballMarket.Accounts
   alias FootballMarket.Accounts.BrowserSessions
+  alias FootballMarket.Market
+  alias FootballMarket.Market.RegistrationCredit
 
   test "registers a user, hashes password with Argon2, and enforces unique email" do
     assert {:ok, user} =
@@ -29,6 +31,51 @@ defmodule FootballMarket.AccountsTest do
              Accounts.register_user(%{email: "short@example.com", password: "short"})
 
     refute short_cs.valid?
+    assert Repo.aggregate(RegistrationCredit, :count) == 1
+  end
+
+  test "concurrent registrations issue one immutable welcome credit for the normalized email" do
+    results =
+      ["Investor@example.com", " investor@EXAMPLE.COM "]
+      |> Task.async_stream(fn email ->
+        Accounts.register_user(%{email: email, password: "LongSecurePassword123!", credits: 999})
+      end)
+      |> Enum.to_list()
+
+    assert [user] = for({:ok, {:ok, user}} <- results, do: user)
+    assert [{:error, %Ecto.Changeset{}}] = for({:ok, {:error, _} = error} <- results, do: error)
+
+    assert [%RegistrationCredit{user_id: id, amount: amount, inserted_at: %DateTime{}} = credit] =
+             Repo.all(RegistrationCredit)
+
+    assert id == user.id
+    assert Decimal.equal?(amount, 100)
+    assert {:ok, balance} = Market.credit_balance(actor_for(user))
+    assert Decimal.equal?(balance, amount)
+
+    assert_raise Ecto.ConstraintError, ~r/market_history_immutable/, fn ->
+      Repo.delete!(credit)
+    end
+  end
+
+  test "rolls back the account, password and grant when the spendable balance cannot be opened" do
+    Repo.query!("ALTER TABLE market_credit_balances RENAME TO registration_test_hidden_balances")
+
+    try do
+      assert {:error, %Ecto.Changeset{valid?: false}} =
+               Accounts.register_user(%{
+                 email: "rollback@example.com",
+                 password: "LongSecurePassword123!"
+               })
+
+      assert {:error, :not_found} = Accounts.get_user_by_email("rollback@example.com")
+      assert Repo.aggregate(Accounts.PasswordCredential, :count) == 0
+      assert Repo.aggregate(RegistrationCredit, :count) == 0
+    after
+      Repo.query!(
+        "ALTER TABLE registration_test_hidden_balances RENAME TO market_credit_balances"
+      )
+    end
   end
 
   test "authenticates with password and issues and validates JWT access tokens" do

@@ -112,6 +112,17 @@ defmodule FootballMarket.Market.Issuance do
   end
 end
 
+defmodule FootballMarket.Market.RegistrationCredit do
+  @moduledoc "Immutable record of the one-time welcome credit issued to a new account."
+  use Ecto.Schema
+
+  @primary_key {:user_id, :binary_id, autogenerate: false}
+  schema "market_registration_credits" do
+    field :amount, :decimal
+    timestamps(type: :utc_datetime_usec, updated_at: false)
+  end
+end
+
 defmodule FootballMarket.Market.CreditBalance do
   @moduledoc false
   use Ecto.Schema

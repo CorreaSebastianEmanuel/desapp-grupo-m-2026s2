@@ -10,6 +10,7 @@ defmodule FootballMarketWeb.SessionTest do
     # Register a new account via browser form
     reg_page = get(build_conn(), "/register")
     assert reg_page.status == 200
+    assert html_response(reg_page, 200) =~ "100 créditos"
 
     reg_post =
       reg_page
@@ -35,6 +36,8 @@ defmodule FootballMarketWeb.SessionTest do
       })
 
     assert redirected_to(signed_in, 303) == "/portfolio"
+    {:ok, portfolio, _html} = live(recycle(signed_in), "/portfolio")
+    assert has_element?(portfolio, "#credit-balance", "100")
 
     # Sign out revokes session and redirects to /sign-in?notice=ended
     signed_out = signed_in |> recycle() |> post("/sign-out")

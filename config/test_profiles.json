@@ -562,13 +562,6 @@
       "profile": "unit"
     },
     {
-      "id": "44afa46c5fbf8dda8f3f018f",
-      "runner": "exunit",
-      "file": "test/ci/sonarcloud_contract_test.exs",
-      "case_id": "FootballMarket.SonarCloudContractTest:test TASK-069 probe is opt-in, exact-head guarded, and keeps imports out of normal analysis",
-      "profile": "unit"
-    },
-    {
       "id": "452640adeb71db0f2c5607eb",
       "runner": "exunit",
       "file": "test/football_market/ranking_cache_test.exs",
@@ -1694,6 +1687,13 @@
       "file": "test/web/workspace_live_test.exs",
       "case_id": "FootballMarketWeb.WorkspaceLiveTest:test portfolio and operation history are scoped to the authenticated investor",
       "profile": "integration"
+    },
+    {
+      "id": "e727416057f71e292a7ee1cf",
+      "runner": "exunit",
+      "file": "test/ci/sonarcloud_contract_test.exs",
+      "case_id": "FootballMarket.SonarCloudContractTest:test workflow imports Elixir findings and keeps coverage import limited to JavaScript",
+      "profile": "unit"
     },
     {
       "id": "e739bdb6fd5e1dba75660ae9",

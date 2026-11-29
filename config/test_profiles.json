@@ -233,6 +233,13 @@
       "profile": "unit"
     },
     {
+      "id": "143e74c9f3abe969bd2a95c9",
+      "runner": "exunit",
+      "file": "test/orders_test.exs",
+      "case_id": "FootballMarket.OrdersTest:test creation enqueues evaluation and worker executes exactly once",
+      "profile": "integration"
+    },
+    {
       "id": "14c44f8c7f6d248af61d136e",
       "runner": "exunit",
       "file": "test/football_market/ranking_cache_test.exs",
@@ -503,6 +510,13 @@
       "runner": "exunit",
       "file": "test/accounts_test.exs",
       "case_id": "FootballMarket.AccountsTest:test authenticates with password and issues and validates JWT access tokens",
+      "profile": "integration"
+    },
+    {
+      "id": "39f226600e0206894cafbbe3",
+      "runner": "exunit",
+      "file": "test/orders_test.exs",
+      "case_id": "FootballMarket.OrdersTest:test price above limit remains pending and can be cancelled",
       "profile": "integration"
     },
     {
@@ -940,6 +954,13 @@
       "profile": "integration"
     },
     {
+      "id": "8100696217b9ffce5d97a54a",
+      "runner": "exunit",
+      "file": "test/orders_test.exs",
+      "case_id": "FootballMarket.OrdersTest:test insufficient inventory rejects without creating a purchase",
+      "profile": "integration"
+    },
+    {
       "id": "810597b713ce925d6b38d0ac",
       "runner": "python",
       "file": "test/scripts/test_profile_runner_test.py",
@@ -986,6 +1007,13 @@
       "runner": "exunit",
       "file": "test/accounts_test.exs",
       "case_id": "FootballMarket.AccountsTest:test recognizes only the single configured existing administrator account",
+      "profile": "integration"
+    },
+    {
+      "id": "8577e3f5a320562ff6fd48f3",
+      "runner": "exunit",
+      "file": "test/orders_test.exs",
+      "case_id": "FootballMarket.OrdersTest:test expired order becomes terminal when evaluated",
       "profile": "integration"
     },
     {
@@ -1050,6 +1078,13 @@
       "file": "test/scripts/ci_unit_tests_test.sh",
       "case_id": "stale",
       "profile": "unit"
+    },
+    {
+      "id": "8fd33cff652e0adf0ea7bcba",
+      "runner": "exunit",
+      "file": "test/orders_test.exs",
+      "case_id": "FootballMarket.OrdersTest:test concurrent evaluations create one purchase and one debit",
+      "profile": "integration"
     },
     {
       "id": "8fe3a81db890acc89304c8c6",
@@ -1141,6 +1176,13 @@
       "file": "test/providers_sync_test.exs",
       "case_id": "FootballMarket.ProvidersSyncTest:test malformed provider response shapes fail atomically without raising or dropping rows",
       "profile": "unit"
+    },
+    {
+      "id": "9ec37f4094fdb790d6d61152",
+      "runner": "exunit",
+      "file": "test/orders_test.exs",
+      "case_id": "FootballMarket.OrdersTest:test insufficient funds rejects without partial execution",
+      "profile": "integration"
     },
     {
       "id": "9f80d7989dd9e1ac9c7974cc",
@@ -1311,13 +1353,6 @@
       "profile": "unit"
     },
     {
-      "id": "acbc5306f310a8f2c7e165fc",
-      "runner": "exunit",
-      "file": "test/orders_test.exs",
-      "case_id": "FootballMarket.OrdersTest:test creates, lists, executes, cancels, and rejects conditional buy orders",
-      "profile": "integration"
-    },
-    {
       "id": "af03ee87cb1cc6cd1dd99e36",
       "runner": "exunit",
       "file": "test/providers_sync_test.exs",
@@ -1372,6 +1407,13 @@
       "file": "test/scripts/test_profile_runner_test.py",
       "case_id": "test.scripts.test_profile_runner_test.RunnerTest.test_equal_count_substitution_and_partial_execution_cannot_complete",
       "profile": "unit"
+    },
+    {
+      "id": "b7089c6b525a3286dfe4727e",
+      "runner": "exunit",
+      "file": "test/orders_test.exs",
+      "case_id": "FootballMarket.OrdersTest:test cancellation racing evaluation leaves one consistent terminal outcome",
+      "profile": "integration"
     },
     {
       "id": "b746b795eda9eff668426bad",
@@ -1568,6 +1610,13 @@
       "file": "test/scripts/application_coverage_test.py",
       "case_id": "test.scripts.application_coverage_test.CoverageAccountingTest.test_hash_coherent_report_rejects_coercible_receipt_component_counts",
       "profile": "unit"
+    },
+    {
+      "id": "d2a94cbc3b053b2750d00b2f",
+      "runner": "exunit",
+      "file": "test/orders_test.exs",
+      "case_id": "FootballMarket.OrdersTest:test recovery uses a newly published quote and leaves an over-limit order pending",
+      "profile": "integration"
     },
     {
       "id": "d3eea9717ab4cca47e5d97b0",

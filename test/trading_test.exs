@@ -58,12 +58,16 @@ defmodule FootballMarket.TradingTest do
   end
 
   test "rejects insufficient funds, insufficient inventory, and self-trades" do
-    market = create_tradable_market!("5.00")
+    market = create_tradable_market!(nil)
     buyer = actor_for(market.investor)
     admin_actor = actor_for(market.admin)
 
     assert {:error, %{kind: :insufficient_funds}} =
-             Market.purchase(buyer, %{player_id: market.player.id, quantity: 5, request_key: "k1"})
+             Market.purchase(buyer, %{
+               player_id: market.player.id,
+               quantity: 100,
+               request_key: "k1"
+             })
 
     assert {:error, %{kind: :self_purchase}} =
              Market.purchase(admin_actor, %{
@@ -74,5 +78,11 @@ defmodule FootballMarket.TradingTest do
 
     assert {:error, %{kind: :insufficient_inventory}} =
              Market.sale(buyer, %{player_id: market.player.id, quantity: 1, request_key: "k3"})
+
+    assert {:ok, purchase} =
+             Market.purchase(buyer, %{player_id: market.player.id, quantity: 1, request_key: "k4"})
+
+    assert {:ok, balance} = Market.credit_balance(buyer)
+    assert Decimal.equal?(balance, Decimal.sub(100, purchase.total))
   end
 end

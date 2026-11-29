@@ -261,6 +261,13 @@
       "profile": "unit"
     },
     {
+      "id": "18833998e94a16d60b1270ba",
+      "runner": "exunit",
+      "file": "test/accounts_test.exs",
+      "case_id": "FootballMarket.AccountsTest:test concurrent registrations issue one immutable welcome credit for the normalized email",
+      "profile": "integration"
+    },
+    {
       "id": "1af5e42917d20c4fc17a5d13",
       "runner": "exunit",
       "file": "test/football_market/ranking_cache_test.exs",
@@ -373,6 +380,13 @@
       "profile": "unit"
     },
     {
+      "id": "278c744cce78bbeb988d103c",
+      "runner": "exunit",
+      "file": "test/accounts_test.exs",
+      "case_id": "FootballMarket.AccountsTest:test rolls back the account, password and grant when the spendable balance cannot be opened",
+      "profile": "integration"
+    },
+    {
       "id": "28409694384ceeaa120a495e",
       "runner": "exunit",
       "file": "test/providers_sync_test.exs",
@@ -441,6 +455,13 @@
       "file": "test/ci/quality_baseline_contract_test.exs",
       "case_id": "FootballMarket.QualityBaselineContractTest:test workflow gates every pull request and main pushes in least-privilege jobs",
       "profile": "unit"
+    },
+    {
+      "id": "2f65e8e9e89f25f031d449d1",
+      "runner": "exunit",
+      "file": "test/quotes_test.exs",
+      "case_id": "FootballMarket.QuotesTest:test the displayed quote window uses the saved performances even after a later import",
+      "profile": "integration"
     },
     {
       "id": "30c40ed977ab6ec5356839c9",
@@ -538,13 +559,6 @@
       "runner": "python",
       "file": "test/scripts/application_coverage_test.py",
       "case_id": "test.scripts.application_coverage_test.CoverageAccountingTest.test_duplicate_and_malformed_line_identities_fail_closed",
-      "profile": "unit"
-    },
-    {
-      "id": "44afa46c5fbf8dda8f3f018f",
-      "runner": "exunit",
-      "file": "test/ci/sonarcloud_contract_test.exs",
-      "case_id": "FootballMarket.SonarCloudContractTest:test TASK-069 probe is opt-in, exact-head guarded, and keeps imports out of normal analysis",
       "profile": "unit"
     },
     {
@@ -1673,6 +1687,13 @@
       "file": "test/web/workspace_live_test.exs",
       "case_id": "FootballMarketWeb.WorkspaceLiveTest:test portfolio and operation history are scoped to the authenticated investor",
       "profile": "integration"
+    },
+    {
+      "id": "e727416057f71e292a7ee1cf",
+      "runner": "exunit",
+      "file": "test/ci/sonarcloud_contract_test.exs",
+      "case_id": "FootballMarket.SonarCloudContractTest:test workflow imports Elixir findings and keeps coverage import limited to JavaScript",
+      "profile": "unit"
     },
     {
       "id": "e739bdb6fd5e1dba75660ae9",

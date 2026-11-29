@@ -99,6 +99,7 @@
     "priv/repo/migrations/20261116000000_add_initial_quote_eligibility.exs",
     "priv/repo/migrations/20261117000000_scope_active_statistics_imports_by_player.exs",
     "priv/repo/migrations/20261117000100_add_provider_volume_reservations.exs",
+    "priv/repo/migrations/20261128000000_create_market_registration_credits.exs",
     "scripts/application_coverage_native.exs",
     "scripts/credo_inventory.exs",
     "scripts/dialyzer_analyze.exs",

@@ -3,7 +3,9 @@
   <main class="workspace-form" id="auth-main">
     <p class="eyebrow">TU ESPACIO DE TRABAJO</p>
     <h1>Crear cuenta</h1>
-    <p class="muted">Guardá tu portafolio y administrá tus órdenes en un solo lugar.</p>
+    <p class="muted">
+      Al registrarte recibís {@welcome_credits} créditos para comprar tokens de jugadores.
+    </p>
     <p :if={@message} id="registration-message" role="alert">{@message}</p>
     <form method="post" action="/register">
       <input type="hidden" name="_csrf_token" value={get_csrf_token()} />

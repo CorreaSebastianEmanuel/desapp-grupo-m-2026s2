@@ -217,6 +217,24 @@ defmodule FootballMarket.Quotes do
 
   # --- Local Quote Queries ---
 
+  def performance_window(%Quote{calculation_id: id, player_id: player_id}) when is_binary(id) do
+    with %Calculation{} = calc <- Repo.get_by(Calculation, id: id, player_id: player_id),
+         {:ok, rows} <-
+           FootballMarket.Statistics.list_player_history(player_id,
+             season_id: calc.season_id,
+             performance_ids: calc.membership
+           ),
+         true <- length(rows) == length(calc.membership) do
+      %{from: calc.week_start, to: calc.week_end, performances: rows}
+    else
+      _ -> :unavailable
+    end
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> :unavailable
+  end
+
+  def performance_window(_quote), do: nil
+
   def list_history(player_id) do
     with {:ok, id} <- validate_player_id(player_id) do
       {:ok,

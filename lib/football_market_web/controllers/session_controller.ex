@@ -231,6 +231,7 @@ defmodule FootballMarketWeb.SessionController do
     |> put_status(status)
     |> render(:register,
       email: if(is_binary(params["email"]), do: params["email"], else: ""),
+      welcome_credits: FootballMarket.Market.registration_credit_amount(),
       message: message,
       invalid: status == 422
     )

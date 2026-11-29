@@ -57,4 +57,23 @@ defmodule FootballMarket.QuotesTest do
     assert {:ok, %{calculated: _, skipped: _}} = Quotes.Closing.run_close()
     assert {:ok, _} = Quotes.latest(market.player.id)
   end
+
+  test "the displayed quote window uses the saved performances even after a later import" do
+    create_admin!()
+    fixture = create_catalog_fixture!()
+    {:ok, _} = Market.initialize_player(fixture.player.id)
+    {:ok, initial} = Quotes.latest(fixture.player.id)
+    assert Quotes.performance_window(initial) == nil
+
+    %{mapping: mapping} = create_active_strategy_and_mapping!(fixture.positions)
+    first = record_performance_and_quote!(fixture, mapping.id)
+    record_performance_and_quote!(fixture, mapping.id, %{kickoff_at: first.match.kickoff_at})
+
+    assert %{from: start_at, to: end_at, performances: [row]} =
+             Quotes.performance_window(first.quote)
+
+    assert {start_at, end_at} == {first.calculation.week_start, first.calculation.week_end}
+    assert row.match.id == first.match.id
+    assert row.goals == first.performance.goals
+  end
 end

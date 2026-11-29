@@ -181,7 +181,7 @@ defmodule FootballMarket.Accounts do
     User
   }
 
-  alias FootballMarket.Repo
+  alias FootballMarket.{Market, Repo}
 
   @doc "Returns true when the actor is the single configured primary/admin account."
   def administrator?(%AuthenticatedActor{account_id: account_id}) do
@@ -199,7 +199,7 @@ defmodule FootballMarket.Accounts do
 
   def administrator?(_), do: false
 
-  @doc "Registers a user and stores their Argon2 password hash atomically."
+  @doc "Registers a user with a password credential and the market welcome credit atomically."
   def register_user(attrs) when is_map(attrs) do
     email = Map.get(attrs, :email, Map.get(attrs, "email"))
     password = Map.get(attrs, :password, Map.get(attrs, "password"))
@@ -393,15 +393,16 @@ defmodule FootballMarket.Accounts do
   defp register_with_credential(user_changeset, password_hash) do
     Repo.transaction(fn ->
       with {:ok, user} <- Repo.insert(user_changeset),
-           {:ok, _cred} <- insert_password_credential(user.id, password_hash) do
+           {:ok, _credential} <- insert_password_credential(user.id, password_hash),
+           {:ok, _balance} <- Market.open_registration_balance(user) do
         user
       else
         {:error, %Ecto.Changeset{data: %User{}} = cs} -> Repo.rollback({:user, cs})
-        {:error, reason} -> Repo.rollback({:credential, reason})
+        {:error, reason} -> Repo.rollback(reason)
       end
     end)
   rescue
-    _error in Postgrex.Error -> {:error, {:credential, :database_failure}}
+    _error in Postgrex.Error -> {:error, :database_failure}
   end
 
   defp insert_password_credential(user_id, password_hash) do

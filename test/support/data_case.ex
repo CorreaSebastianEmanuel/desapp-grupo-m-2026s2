@@ -19,6 +19,7 @@ defmodule FootballMarket.DataCase do
     market_token_transfers
     market_purchases
     market_sales
+    market_registration_credits
     market_credit_balances
     market_holdings
     market_issuances
@@ -38,6 +39,8 @@ defmodule FootballMarket.DataCase do
     statistics_import_scopes
     catalog_scout_runs
     catalog_source_bindings
+    catalog_ingestion_observations
+    catalog_ingestion_scopes
     players
     teams
     seasons
@@ -226,14 +229,18 @@ defmodule FootballMarket.DataCase do
     Map.merge(published, %{match: match, performance: perf})
   end
 
-  def create_tradable_market!(investor_balance \\ "500.00") do
+  def create_tradable_market!(investor_top_up \\ "500.00") do
     admin = create_admin!()
     investor = create_user!()
     fixture = create_catalog_fixture!()
     {:ok, issuance} = Market.initialize_player(fixture.player.id)
     %{version: version, mapping: mapping} = create_active_strategy_and_mapping!(fixture.positions)
     published = record_performance_and_quote!(fixture, mapping.id)
-    {:ok, _} = Market.credit_account(investor.id, Decimal.new(investor_balance))
+
+    if investor_top_up do
+      {:ok, _} = Market.credit_account(investor.id, Decimal.new(investor_top_up))
+    end
+
     {:ok, _} = Market.credit_account(admin.id, Decimal.new("1000.00"))
 
     Map.merge(fixture, %{

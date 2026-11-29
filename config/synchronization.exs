@@ -86,6 +86,8 @@ if config_env() == :prod and football_data_configured? do
     schedules: configured_schedules
 end
 
+statistics_preload_recurrence = if config_env() == :dev, do: "* * * * *", else: "0 * * * *"
+
 config :football_market, Oban,
   repo: FootballMarket.Repo,
   queues: [
@@ -98,7 +100,7 @@ config :football_market, Oban,
   plugins: [
     {Oban.Plugins.Cron,
      crontab: [
-       {"0 * * * *", FootballMarket.Workers.StatisticsPreload},
+       {statistics_preload_recurrence, FootballMarket.Workers.StatisticsPreload},
        {"* * * * *", FootballMarket.Workers.QuoteRecovery},
        {"0 0 * * *", FootballMarket.Workers.QuoteClose},
        {"* * * * *", FootballMarket.Workers.ConditionalOrderRecovery}
@@ -126,6 +128,7 @@ if config_env() == :dev do
   end_year = start_year + 1
 
   config :football_market, FootballMarket.Statistics.Freshness,
+    preload_batch_size: 8,
     request_timeout_ms: 20_000,
     refresh_options_by_scope:
       Map.new(["PL", "BL1", "PD", "SA", "FL1"], fn league_code ->

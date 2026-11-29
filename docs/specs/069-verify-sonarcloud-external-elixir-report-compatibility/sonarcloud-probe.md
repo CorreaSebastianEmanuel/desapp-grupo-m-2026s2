@@ -12,9 +12,9 @@ No generic report properties are enabled in normal analysis. Existing JavaScript
 
 The [first attempt](https://github.com/CorreaSebastianEmanuel/desapp-grupo-m-2026s2/actions/runs/40793559253), at `a4f780a008f4344b5c96cd74a33bb7b412f684c6`, completed control and issue-only scans but failed in the observation CLI's baseline-path conversion; coverage-only analysis was skipped. The boundary was corrected and a subprocess regression covers both affected commands. This partial attempt is superseded by the complete run below. PR #67 remains subject to independent evaluation, exact-head hosted CI and human merge.
 
-## Bounded dispatch
+## Historical dispatch
 
-After the TASK-069 PR head is ready, dispatch the existing workflow on that exact feature ref and pass its open PR number (currently PR `#67`):
+The probe completed on PR `#67` and its workflow job has been retired. The original manual dispatch used the exact feature ref and the then-open PR number.
 
 ```sh
 gh workflow run sonarcloud.yml \

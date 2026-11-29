@@ -5,7 +5,7 @@ type: task
 checkpoint: CP3
 priority: medium
 workflow: thinflow-v1
-status: in_progress
+status: done
 depends_on: TASK-040, TASK-046
 active_run: none
 ---
@@ -16,4 +16,4 @@ Deliver a read-only, authenticated frontend dashboard for the business metrics e
 
 ## Delivery status
 
-Implementation is present on the current checkout. The LiveView, administrator navigation, localized aggregate labels, anonymous return path and stale/unavailable/recovery behavior are covered by focused `admin_live_test.exs` cases; the module compiles and the integration inventory reconciles. Keep this task open until ThinFlow checks, independent evaluation and exact-head CI are recorded. The ThinFlow launcher/checker is absent from this checkout, so no publication-ready verdict is claimed.
+Completed by PR #131, merged as `be3137041f242c47fa9b567b676677c947e7802d`. Focused admin tests passed (4), business-metrics tests passed (5), the 264-case integration inventory reconciled, Credo and Sobelow passed, independent evaluation returned PASS, and the exact PR head passed ThinFlow required, Quality baseline, E2E and SonarCloud.

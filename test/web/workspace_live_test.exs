@@ -63,8 +63,8 @@ defmodule FootballMarketWeb.WorkspaceLiveTest do
     {:ok, players, _} = live(conn, "/players")
     malformed = %{"nested" => "value"}
 
-    assert is_binary(render_change(players, "search_players", %{"player_search" => malformed}))
-    assert is_binary(render_change(players, "search_players", %{"league_id" => malformed}))
+    assert is_binary(render_submit(players, "search_players", %{"player_search" => malformed}))
+    assert is_binary(render_submit(players, "search_players", %{"league_id" => malformed}))
     assert is_binary(render_change(players, "quote_date", %{"date" => "2026-11-25"}))
     {:ok, card, _} = live(conn, "/players?player_id=#{market.player.id}")
     assert is_binary(render_change(card, "quote_date", %{"date" => malformed}))

@@ -581,6 +581,11 @@ tfoot { background: #f4f8f1; font-weight: 650; }
 .strategy-footnote { display: flex; align-items: flex-start; gap: 12px; max-width: 850px; margin-top: 28px; color: var(--muted); }
 .strategy-footnote .button-icon { flex: none; margin-top: 2px; }
 .strategy-footnote p { margin: 0; font-size: 12px; line-height: 1.7; }
+.administration-operation-actions { display: flex; flex-wrap: wrap; gap: 12px; margin: 16px 0; }
+.administration-operation-actions button:disabled { opacity: .55; cursor: not-allowed; }
+.administration-jobs { max-height: 28rem; margin-top: 12px; }
+.administration-jobs table { width: 100%; border-collapse: collapse; text-align: left; }
+.administration-jobs th, .administration-jobs td { padding: 12px; border-bottom: 1px solid var(--line); white-space: nowrap; }
 @media(max-width:1100px) { .strategy-grid { grid-template-columns: 1fr; } .strategy-description, .strategy-summary { min-height: 0; } }
 @media(max-width:640px) { #administration .page-heading { align-items: flex-start; flex-direction: column; gap: 16px; } .strategy-card { padding: 22px 18px; } .strategy-grid { gap: 18px; } }
 
@@ -786,6 +791,6 @@ tfoot { background: #f4f8f1; font-weight: 650; }
 .portfolio-tabs a[aria-current="page"] { background: white; color: var(--green); box-shadow: 0 2px 5px #102d2110; }
 .portfolio-tabs a:hover { color: var(--green); }
 .search-feedback { display: none; margin-top: 10px; font-size: 13px; color: var(--green); }
-.phx-change-loading .search-feedback, .phx-submit-loading .search-feedback { display: block; }
+.phx-submit-loading .search-feedback { display: block; }
 @media (max-width: 700px) { .portfolio-tabs a { padding: 10px 8px; font-size: 13px; } }
 

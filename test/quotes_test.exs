@@ -2,7 +2,9 @@ defmodule FootballMarket.QuotesTest do
   use FootballMarket.DataCase, async: false
   @moduletag :integration
 
-  alias FootballMarket.{Market, Quotes}
+  alias FootballMarket.{Market, Quotes, Sync}
+  alias FootballMarket.Valuation.Configurations
+  alias FootballMarket.Workers.QuoteClose
 
   test "saves mappings, calculates and publishes quotes atomically, and serves latest/history/at" do
     _admin = create_admin!()
@@ -56,6 +58,57 @@ defmodule FootballMarket.QuotesTest do
 
     assert {:ok, %{calculated: _, skipped: _}} = Quotes.Closing.run_close()
     assert {:ok, _} = Quotes.latest(market.player.id)
+  end
+
+  test "queued strategy closes pin their configuration and do not collide across switches" do
+    market = create_tradable_market!("1000.00")
+    original = record_performance_and_quote!(market, market.mapping.id, %{goals: 2, assists: 1})
+    admin = actor_for(market.admin)
+    {:ok, [general, by_position]} = Configurations.ensure_presets()
+    {:ok, active} = Configurations.active()
+
+    assert {:ok, %{version: selected}} =
+             Configurations.activate_for(admin, by_position.id, active.id)
+
+    assert selected.id == by_position.id
+    assert {:ok, by_position_job} = Sync.run_support_job({:quote_close, by_position.id})
+
+    assert {:ok, %{version: selected_again}} =
+             Configurations.activate_for(admin, general.id, by_position.id)
+
+    assert selected_again.id == general.id
+    assert {:ok, general_job} = Sync.run_support_job({:quote_close, general.id})
+    refute by_position_job.id == general_job.id
+    assert by_position_job.args["configuration_version_id"] == by_position.id
+    assert general_job.args["configuration_version_id"] == general.id
+
+    # Finish the newer close first and the older close last. Each work item
+    # still writes only its captured strategy; current reads stay on General.
+    assert :ok = QuoteClose.perform(%Oban.Job{args: general_job.args})
+    assert :ok = QuoteClose.perform(%Oban.Job{args: by_position_job.args})
+
+    assert {:ok, active_quote} = Quotes.active_latest(market.player.id)
+    assert active_quote.configuration_version_id == general.id
+
+    assert {:ok, any_latest} = Quotes.latest(market.player.id)
+    assert any_latest.configuration_version_id == by_position.id
+    assert any_latest.id != active_quote.id
+
+    assert {:ok, history} = Quotes.list_history(market.player.id)
+    assert Enum.any?(history, &(&1.id == original.quote.id))
+    assert Enum.any?(history, &(&1.configuration_version_id == general.id))
+    assert Enum.any?(history, &(&1.configuration_version_id == by_position.id))
+
+    assert {:ok, %{configuration: ranking_configuration, entries: [entry]}} =
+             FootballMarket.Ranking.read()
+
+    assert ranking_configuration.id == general.id
+    assert entry.quote_id == active_quote.id
+
+    count_before_retry = length(history)
+    assert :ok = QuoteClose.perform(%Oban.Job{args: general_job.args})
+    assert {:ok, history_after_retry} = Quotes.list_history(market.player.id)
+    assert length(history_after_retry) == count_before_retry
   end
 
   test "the displayed quote window uses the saved performances even after a later import" do

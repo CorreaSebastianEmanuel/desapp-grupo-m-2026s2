@@ -552,6 +552,15 @@ defmodule FootballMarket.Sync do
   def run_support_job("quote_close"),
     do: enqueue_job(QuoteClose.new(%{"mode" => "manual"}, unique: @pending_job_uniqueness))
 
+  def run_support_job({:quote_close, version_id}) when is_binary(version_id) do
+    enqueue_job(
+      QuoteClose.new(
+        %{"mode" => "strategy_recalculation", "configuration_version_id" => version_id},
+        unique: @pending_job_uniqueness
+      )
+    )
+  end
+
   def run_support_job("quote_recovery"),
     do: enqueue_job(QuoteRecovery.new(%{}))
 

@@ -205,7 +205,7 @@ defmodule FootballMarket.Market.Trading do
   end
 
   def current_quote!(side, player_id) do
-    case Quotes.latest(player_id) do
+    case Quotes.active_latest(player_id) do
       {:ok, quote} -> if quote_eligible?(side, quote), do: quote, else: nil
       {:error, :temporarily_unavailable} -> reject(:temporarily_unavailable)
       _ -> nil

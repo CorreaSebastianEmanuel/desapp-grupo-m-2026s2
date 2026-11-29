@@ -123,6 +123,7 @@ defmodule FootballMarket.Quotes do
   alias FootballMarket.Catalog.Player
   alias FootballMarket.Market.Quote
   alias FootballMarket.Quotes.{Calculation, Evaluation, Mapping}
+  alias FootballMarket.Valuation.Configurations
   alias FootballMarket.{Repo, Valuation}
 
   @rounding_rule "two-half-away-v1"
@@ -253,6 +254,17 @@ defmodule FootballMarket.Quotes do
   end
 
   def latest(player_id), do: select_quote(player_id, nil)
+
+  @doc "Returns the latest quote published by the active configuration, if its close has completed."
+  def active_latest(player_id) do
+    case Configurations.active() do
+      {:ok, version} ->
+        select_active_quote(player_id, version.id)
+
+      _ ->
+        select_quote(player_id, nil)
+    end
+  end
 
   def at_date(player_id, %Date{calendar: Calendar.ISO} = date) do
     case DateTime.new(date, ~T[23:59:59.999999], "Etc/UTC") do
@@ -482,7 +494,7 @@ defmodule FootballMarket.Quotes do
     end
   end
 
-  defp select_quote(player_id, cutoff) do
+  defp select_quote(player_id, cutoff, configuration_version_id \\ nil) do
     with {:ok, id} <- validate_player_id(player_id) do
       query =
         from q in Quote,
@@ -497,6 +509,11 @@ defmodule FootballMarket.Quotes do
 
       query = if cutoff, do: where(query, [q], q.effective_at <= ^cutoff), else: query
 
+      query =
+        if configuration_version_id,
+          do: where(query, [q], q.configuration_version_id == ^configuration_version_id),
+          else: query
+
       case Repo.one(query) do
         nil -> {:error, :quote_not_found}
         quote -> {:ok, quote}
@@ -504,6 +521,26 @@ defmodule FootballMarket.Quotes do
     end
   rescue
     _ -> {:error, :temporarily_unavailable}
+  end
+
+  defp select_active_quote(player_id, version_id) do
+    case select_quote(player_id, nil, version_id) do
+      {:error, :quote_not_found} = missing ->
+        if has_performance_quote?(player_id), do: missing, else: select_quote(player_id, nil)
+
+      result ->
+        result
+    end
+  end
+
+  defp has_performance_quote?(player_id) do
+    case Ecto.UUID.cast(player_id) do
+      {:ok, uuid} ->
+        Repo.exists?(from q in Quote, where: q.player_id == ^uuid and q.performance_sequence > 0)
+
+      _ ->
+        false
+    end
   end
 
   defp validate_player_id(value) do
@@ -546,19 +583,33 @@ defmodule FootballMarket.Quotes.Closing do
   alias FootballMarket.Catalog.Player
   alias FootballMarket.{Quotes, Repo}
   alias FootballMarket.Statistics.{Match, Performance}
+  alias FootballMarket.Valuation.Configurations
 
-  @doc "Recalculates quotes for every player who has performances in the current window."
-  def run_close(now \\ DateTime.utc_now()) do
+  @doc "Recalculates every eligible player using one captured configuration version."
+  def run_close(:active) do
+    case Configurations.active() do
+      {:ok, version} -> run_close(version.id)
+      _ -> {:ok, %{calculated: 0, skipped: 0}}
+    end
+  end
+
+  def run_close(configuration_version_id) when is_binary(configuration_version_id) do
     case Application.get_env(:football_market, :quote_mapping_id) do
       mapping_id when is_binary(mapping_id) ->
-        recalculate_all_players(mapping_id, now)
+        recalculate_all_players(
+          mapping_id,
+          {:version, configuration_version_id},
+          DateTime.utc_now()
+        )
 
       _ ->
         {:ok, %{calculated: 0, skipped: 0}}
     end
   end
 
-  defp recalculate_all_players(mapping_id, now) do
+  def run_close, do: run_close(:active)
+
+  defp recalculate_all_players(mapping_id, selector, now) do
     cutoff = DateTime.new!(DateTime.to_date(now), ~T[23:59:59.000000], "Etc/UTC")
 
     player_rows =
@@ -580,7 +631,7 @@ defmodule FootballMarket.Quotes.Closing do
 
     counts =
       Enum.reduce(player_rows, %{calculated: 0, skipped: 0}, fn row, acc ->
-        case recalculate_player(row, mapping_id) do
+        case recalculate_player(row, mapping_id, selector) do
           {:ok, %{quote: %FootballMarket.Market.Quote{}}} ->
             %{acc | calculated: acc.calculated + 1}
 
@@ -592,7 +643,7 @@ defmodule FootballMarket.Quotes.Closing do
     {:ok, counts}
   end
 
-  defp recalculate_player(row, mapping_id) do
+  defp recalculate_player(row, mapping_id, selector) do
     latest = row.latest
     week_start = DateTime.add(latest, -7 * 86_400, :second)
 
@@ -603,11 +654,11 @@ defmodule FootballMarket.Quotes.Closing do
       week_end: latest
     }
 
-    case Quotes.calculate_and_publish(week_subject, :active, mapping_id) do
+    case Quotes.calculate_and_publish(week_subject, selector, mapping_id) do
       {:ok, %{quote: nil}} when row.earliest != latest ->
         Quotes.calculate_and_publish(
           %{week_subject | week_start: row.earliest},
-          :active,
+          selector,
           mapping_id
         )
 

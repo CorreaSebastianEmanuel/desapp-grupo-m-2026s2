@@ -81,12 +81,12 @@ async function transactionIsolation(owner, spectator) {
   assert.equal(await spectator.locator('#transactions tbody tr').count(), 0);
 }
 
-async function portfolio(page, quantity, marketValue, sales) {
+async function portfolio(page, quantity, expectedValues) {
   await page.goto(base + `/portfolio?tab=details&from=${fixture.date}&to=${fixture.date}`);
   await page.waitForSelector('.phx-connected #portfolio-allocation-totals');
   const values = await page.locator('#portfolio-allocation-totals dd').allTextContents();
   assert.deepEqual(values.map(value => Number(value.trim())).slice(0, 8),
-    [marketValue, marketValue, Number(fixture.tradingValue), sales, marketValue, 0, 0, 0]);
+    expectedValues.map(Number));
   if (quantity > 0) {
     assert.equal(await page.locator('#portfolio-allocation-table tbody td').first().innerText(), String(quantity));
   } else {
@@ -115,14 +115,14 @@ try {
   await transactionIsolation(owner, spectator);
   phase = 'open-portfolio';
   const marketValue = Number(fixture.marketValue);
-  await portfolio(owner, 2, marketValue, marketValue);
+  await portfolio(owner, 2, fixture.portfolioValues);
   phase = 'close-portfolio';
   await owner.goto(base + `/players?player_id=${fixture.player}`);
   await owner.waitForSelector('.phx-connected #trade-form');
   await owner.locator('#trade-form [name="quantity"]').fill('2');
   await owner.getByRole('button', {name: 'Vender tokens'}).click();
   await owner.locator('#trade-confirmation').waitFor();
-  await portfolio(owner, 0, 0, Number(fixture.tradingValue));
+  await portfolio(owner, 0, fixture.closedPortfolioValues);
   console.log('E2E_PARITY status=complete');
 } catch (error) {
   console.error(`E2E_PARITY status=failed phase=${phase}`);

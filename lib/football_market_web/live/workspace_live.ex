@@ -191,6 +191,7 @@ defmodule FootballMarketWeb.WorkspaceLive do
        statistics_wait: nil,
        card_error: nil,
        quote: nil,
+       quote_recalculation_pending: false,
        quote_window: nil,
        quote_history: [],
        quote_history_unavailable: false,
@@ -527,13 +528,20 @@ defmodule FootballMarketWeb.WorkspaceLive do
 
   # --- Player Catalog & Card Loaders ---
 
-  defp load_card(socket, nil, _params), do: assign(socket, card: nil, quote: nil, card_error: nil)
+  defp load_card(socket, nil, _params),
+    do:
+      assign(socket,
+        card: nil,
+        quote: nil,
+        quote_recalculation_pending: false,
+        card_error: nil
+      )
 
   defp load_card(socket, id, params) do
     case Catalog.player_card(id) do
       {:ok, card} ->
         quote =
-          case Quotes.latest(id) do
+          case Quotes.active_latest(id) do
             {:ok, q} -> q
             _ -> nil
           end
@@ -550,6 +558,8 @@ defmodule FootballMarketWeb.WorkspaceLive do
         |> assign(
           card: card,
           quote: quote,
+          quote_recalculation_pending:
+            is_nil(quote) and Enum.any?(history, &(&1.performance_sequence > 0)),
           quote_window: Quotes.performance_window(quote),
           quote_history: history,
           quote_history_unavailable: history_unavailable,
@@ -849,7 +859,7 @@ defmodule FootballMarketWeb.WorkspaceLive do
     case Catalog.get_player_detail(id) do
       {:ok, player} ->
         quote =
-          case Quotes.latest(id) do
+          case Quotes.active_latest(id) do
             {:ok, q} -> q
             _ -> nil
           end

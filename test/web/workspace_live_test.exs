@@ -69,6 +69,20 @@ defmodule FootballMarketWeb.WorkspaceLiveTest do
     assert created_html =~ "Pendiente"
   end
 
+  test "explains that purchases and conditional orders wait for a performance quote" do
+    market = create_issuance_only_market!()
+    conn = build_conn() |> with_browser_session(market.investor)
+
+    {:ok, view, html} = live(conn, "/players?player_id=#{market.player.id}")
+
+    assert html =~ "VALOR INICIAL DE EMISIÓN"
+    assert has_element?(view, "#player-performance-quote-unavailable")
+    assert has_element?(view, "#trade-form button.trade-action-buy[disabled]")
+    refute has_element?(view, "a.conditional-trade-link")
+
+    assert html =~ "No se pueden comprar tokens hasta que se publique una cotización positiva."
+  end
+
   test "does not query catalog results until search or explicit browse is submitted" do
     fixture = create_catalog_fixture!()
     conn = build_conn() |> with_browser_session(create_user!())

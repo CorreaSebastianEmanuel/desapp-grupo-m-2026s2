@@ -254,6 +254,28 @@ defmodule FootballMarket.DataCase do
     })
   end
 
+  def create_issuance_only_market!(investor_top_up \\ "500.00") do
+    admin = create_admin!()
+    investor = create_user!()
+    fixture = create_catalog_fixture!()
+    {:ok, issuance} = Market.initialize_player(fixture.player.id)
+    %{version: version, mapping: mapping} = create_active_strategy_and_mapping!(fixture.positions)
+
+    if investor_top_up do
+      {:ok, _} = Market.credit_account(investor.id, Decimal.new(investor_top_up))
+    end
+
+    {:ok, _} = Market.credit_account(admin.id, Decimal.new("1000.00"))
+
+    Map.merge(fixture, %{
+      admin: admin,
+      investor: investor,
+      issuance: issuance,
+      version: version,
+      mapping: mapping
+    })
+  end
+
   defp restore_env(key, nil), do: Application.delete_env(:football_market, key)
   defp restore_env(key, value), do: Application.put_env(:football_market, key, value)
 end

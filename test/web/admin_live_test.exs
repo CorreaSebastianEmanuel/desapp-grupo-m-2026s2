@@ -90,4 +90,68 @@ defmodule FootballMarketWeb.AdminLiveTest do
     notice_html = render_click(view, "run_support_job", %{"job" => "quote_close"})
     assert notice_html =~ "Job auxiliar encolado"
   end
+
+  test "business metrics dashboard is administrator-only and shows retained aggregates" do
+    admin = create_admin!()
+    investor = create_user!()
+
+    Repo.insert!(%Oban.Job{state: "available", queue: "default", worker: "DashboardProbe"})
+
+    anonymous = build_conn() |> get("/administration/business-metrics")
+
+    assert redirected_to(anonymous, 303) =~
+             "/sign-in?return_to=%2Fadministration%2Fbusiness-metrics"
+
+    forbidden =
+      build_conn() |> with_browser_session(investor) |> get("/administration/business-metrics")
+
+    assert forbidden.status == 403
+
+    {:ok, _view, html} =
+      build_conn() |> with_browser_session(admin) |> live("/administration/business-metrics")
+
+    assert html =~ "Métricas del negocio"
+    assert html =~ "Cotizaciones"
+    assert html =~ "Órdenes de compra"
+    assert html =~ "Actividad del portfolio"
+    assert html =~ "Importaciones"
+    assert html =~ "Trabajos"
+    assert html =~ "Disponibles"
+    refute html =~ ">available<"
+    assert html =~ "Sin actividad registrada"
+    assert html =~ "Datos retenidos localmente, corte:"
+  end
+
+  test "business metrics retains a stale snapshot during failure and refreshes after recovery" do
+    admin = create_admin!()
+
+    {:ok, view, initial} =
+      build_conn() |> with_browser_session(admin) |> live("/administration/business-metrics")
+
+    assert initial =~ "Datos retenidos localmente"
+    Repo.query!("ALTER TABLE oban_jobs RENAME TO metrics_test_hidden_jobs")
+
+    try do
+      {:ok, _unavailable_view, unavailable_html} =
+        build_conn() |> with_browser_session(admin) |> live("/administration/business-metrics")
+
+      assert unavailable_html =~ "business-metrics-unavailable"
+      refute unavailable_html =~ "class=\"strategy-card\""
+
+      send(view.pid, :refresh_metrics)
+      stale_html = render(view)
+      assert stale_html =~ "business-metrics-stale"
+      assert stale_html =~ "Se muestran los últimos datos disponibles"
+      assert stale_html =~ "Cotizaciones"
+
+      Repo.query!("ALTER TABLE metrics_test_hidden_jobs RENAME TO oban_jobs")
+      send(view.pid, :refresh_metrics)
+      recovered_html = render(view)
+      refute recovered_html =~ "business-metrics-stale"
+      refute recovered_html =~ "business-metrics-unavailable"
+      assert recovered_html =~ "Datos retenidos localmente"
+    after
+      Repo.query("ALTER TABLE IF EXISTS metrics_test_hidden_jobs RENAME TO oban_jobs")
+    end
+  end
 end

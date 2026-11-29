@@ -356,6 +356,160 @@ defmodule FootballMarketWeb.AdministrationLive do
   end
 end
 
+defmodule FootballMarketWeb.BusinessMetricsLive do
+  @moduledoc "Administrator read-only view of retained business aggregates."
+  use FootballMarketWeb, :live_view
+
+  import FootballMarketWeb.WorkspaceComponents, only: [shell: 1]
+  alias FootballMarket.BusinessMetrics
+  alias FootballMarketWeb.Workspace.Helpers, as: Session
+
+  @refresh_interval_ms 30_000
+
+  @impl true
+  def mount(_, _, socket) do
+    socket =
+      socket
+      |> Session.reload_credit_balance()
+      |> assign(metrics: nil, stale: false, unavailable: false)
+      |> refresh()
+
+    if connected?(socket), do: schedule_refresh()
+
+    {:ok, socket}
+  end
+
+  @impl true
+  def handle_info(:refresh_metrics, socket) do
+    updated = refresh(socket)
+    schedule_refresh()
+    {:noreply, updated}
+  end
+
+  defp schedule_refresh, do: Process.send_after(self(), :refresh_metrics, @refresh_interval_ms)
+
+  defp refresh(socket) do
+    case BusinessMetrics.snapshot(Session.domain_actor(socket.assigns.actor)) do
+      {:ok, %{as_of: as_of} = metrics} when is_binary(as_of) ->
+        assign(socket, metrics: metrics, stale: false, unavailable: false)
+
+      _ ->
+        if socket.assigns.metrics do
+          assign(socket, stale: true, unavailable: false)
+        else
+          assign(socket, metrics: nil, stale: false, unavailable: true)
+        end
+    end
+  end
+
+  defp label(key) do
+    %{
+      quotes: "Cotizaciones",
+      conditional_orders: "Órdenes de compra",
+      portfolio_activity: "Actividad del portfolio",
+      ingestion: "Importaciones",
+      jobs: "Trabajos"
+    }[key]
+  end
+
+  defp status("available"), do: "Con datos"
+  defp status("empty"), do: "Sin actividad registrada"
+  defp status(_), do: "No disponible"
+
+  defp metric_label(key) do
+    %{
+      "performance_quotes" => "Cotizaciones de rendimiento",
+      "requests_by_state" => "Solicitudes de cálculo",
+      "by_status" => "Órdenes por estado",
+      "purchases" => "Compras",
+      "sales" => "Ventas",
+      "count" => "Operaciones",
+      "token_quantity" => "Tokens transferidos",
+      "accepted_scopes" => "Ámbitos importados",
+      "performance_records" => "Rendimientos importados",
+      "by_state" => "Trabajos por estado",
+      "pending" => "Pendientes",
+      "executed" => "Ejecutadas",
+      "cancelled" => "Canceladas",
+      "expired" => "Vencidas",
+      "rejected" => "Rechazadas",
+      "successful" => "Exitosas",
+      "retrying" => "Reintentando",
+      "running" => "En curso",
+      "no_quote" => "Sin cotización",
+      "validation_failed" => "Con datos inválidos",
+      "unsupported_strategy" => "Estrategia no disponible",
+      "unreproducible" => "No reproducibles",
+      "exhausted" => "Agotadas",
+      "suspended" => "Suspendidos",
+      "available" => "Disponibles",
+      "scheduled" => "Programados",
+      "executing" => "En ejecución",
+      "retryable" => "Reintentables",
+      "completed" => "Completados",
+      "discarded" => "Descartados"
+    }[to_string(key)] || to_string(key)
+  end
+
+  defp display_value(value) when is_map(value) do
+    assigns = %{value: value}
+
+    ~H"""
+    <dl>
+      <div :for={{key, nested} <- @value}>
+        <dt>{metric_label(key)}</dt>
+        <dd>{display_value(nested)}</dd>
+      </div>
+    </dl>
+    """
+  end
+
+  defp display_value(value), do: to_string(value)
+
+  @impl true
+  def render(assigns) do
+    ~H"""
+    <.shell
+      actor={@actor}
+      destination="/administration/business-metrics"
+      administrator={true}
+      credit_balance={@credit_balance}
+      credit_balance_unavailable={@credit_balance_unavailable}
+    >
+      <section id="business-metrics" aria-labelledby="business-metrics-heading">
+        <header class="page-heading">
+          <div>
+            <p class="eyebrow">ESPACIO DE TRABAJO / ADMINISTRACIÓN</p>
+            <h1 id="business-metrics-heading">Métricas del negocio</h1>
+            <p class="section-description">
+              Actividad agregada de cotizaciones, órdenes, portfolio, importaciones y trabajos.
+            </p>
+          </div>
+        </header>
+        <p :if={@unavailable} role="alert" id="business-metrics-unavailable">
+          Las métricas no están disponibles ahora. Volvé a intentar más tarde.
+        </p>
+        <p :if={@stale} role="status" id="business-metrics-stale">
+          No se pudo actualizar. Se muestran los últimos datos disponibles.
+        </p>
+        <p :if={!@unavailable}>
+          Datos retenidos localmente, corte: {@metrics.as_of || "no disponible"}.
+        </p>
+        <div :if={!@unavailable} class="strategy-grid">
+          <article
+            :for={key <- [:quotes, :conditional_orders, :portfolio_activity, :ingestion, :jobs]}
+            class="strategy-card"
+          >
+            <h2>{label(key)}</h2><p>{status(Map.fetch!(@metrics, key).status)}</p>
+            {display_value(Map.fetch!(@metrics, key).counts)}
+          </article>
+        </div>
+      </section>
+    </.shell>
+    """
+  end
+end
+
 defmodule FootballMarketWeb.LocalAdminLive do
   @moduledoc "Development-only local operations LiveView (`/__local/ops`)."
   use FootballMarketWeb, :live_view

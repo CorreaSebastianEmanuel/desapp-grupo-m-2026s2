@@ -25,7 +25,7 @@ EXCEPTIONS = [
         "file": "lib/football_market_web/router.ex",
         "line": 11,
         "confidence": "high_confidence",
-        "sha256": "c6cd784e4163f80059f552cfeb0213c049668ecfd9cd51cb5d764399a8703307"
+        "sha256": "5bad3d1c61df98f46c6ac00b34614c2665a5470bdd0d0d3e1f014503153b6bfb"
     }
 ]
 

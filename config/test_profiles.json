@@ -842,6 +842,13 @@
       "profile": "unit"
     },
     {
+      "id": "7163902c9a337240719024f6",
+      "runner": "exunit",
+      "file": "test/web/admin_live_test.exs",
+      "case_id": "FootballMarketWeb.AdminLiveTest:test business metrics retains a stale snapshot during failure and refreshes after recovery",
+      "profile": "integration"
+    },
+    {
       "id": "71673cef11bc3aa5a54bafc0",
       "runner": "exunit",
       "file": "test/web/api_test.exs",
@@ -1358,6 +1365,13 @@
       "file": "test/scripts/ci_unit_tests_test.sh",
       "case_id": "membership-extra-source",
       "profile": "unit"
+    },
+    {
+      "id": "b7a7e719b29f15ac84a1a778",
+      "runner": "exunit",
+      "file": "test/web/admin_live_test.exs",
+      "case_id": "FootballMarketWeb.AdminLiveTest:test business metrics dashboard is administrator-only and shows retained aggregates",
+      "profile": "integration"
     },
     {
       "id": "b9048183a4cbaa9fd51f4bbf",

@@ -133,8 +133,14 @@ defmodule FootballMarket.Workers.QuoteClose do
   use Oban.Worker, queue: :quote_calculation, max_attempts: 3
 
   @impl Oban.Worker
-  def perform(%Oban.Job{}) do
-    {:ok, _counts} = FootballMarket.Quotes.Closing.run_close()
+  def perform(%Oban.Job{args: %{"configuration_version_id" => version_id}})
+      when is_binary(version_id),
+      do: perform_close(version_id)
+
+  def perform(%Oban.Job{}), do: perform_close(:active)
+
+  defp perform_close(selector) do
+    {:ok, _counts} = FootballMarket.Quotes.Closing.run_close(selector)
     :ok
   end
 end

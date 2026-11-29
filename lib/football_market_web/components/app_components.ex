@@ -225,6 +225,7 @@ defmodule FootballMarketWeb.WorkspaceComponents do
   attr :complete, :boolean, default: false
   attr :search_query, :string, default: ""
   attr :quote_history, :list, default: []
+  attr :quote_recalculation_pending, :boolean, default: false
   attr :quote_history_unavailable, :boolean, default: false
   attr :quote_date, :string, default: ""
   attr :dated_quote, :any, default: nil
@@ -267,6 +268,13 @@ defmodule FootballMarketWeb.WorkspaceComponents do
             )}</small>
           </p>
           <p :if={!@quote} id="player-quote-missing">Cotización pendiente</p>
+          <p
+            :if={@quote_recalculation_pending}
+            id="quote-recalculation-pending"
+            role="status"
+          >
+            El valor para la estrategia activa está en recálculo. Los precios anteriores siguen en el historial.
+          </p>
           <span class="season-pill">Temporada {@card.player.team.season.start_year}–{@card.player.team.season.end_year}</span>
         </div>
       </header>

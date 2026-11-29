@@ -208,7 +208,7 @@ defmodule FootballMarketWeb.QuoteController do
   alias FootballMarket.Quotes
   alias FootballMarketWeb.ApiJSON
 
-  def current(conn, %{"player_id" => id}), do: respond(conn, Quotes.latest(id), :show)
+  def current(conn, %{"player_id" => id}), do: respond(conn, Quotes.active_latest(id), :show)
   def history(conn, %{"player_id" => id}), do: respond(conn, Quotes.list_history(id), :index)
 
   def at(conn, %{"player_id" => id}) do

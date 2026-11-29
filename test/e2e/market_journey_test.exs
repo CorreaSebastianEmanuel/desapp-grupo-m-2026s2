@@ -2,8 +2,9 @@ defmodule FootballMarket.E2E.MarketJourneyTest do
   use FootballMarketWeb.ConnCase, async: false
   @moduletag :e2e
 
-  alias FootballMarket.{Catalog, Market, Quotes, Ranking, Statistics}
+  alias FootballMarket.{Catalog, Market, Quotes, Ranking, Repo, Statistics}
   alias FootballMarket.Market.OrderEvaluation
+  alias FootballMarket.Workers.QuoteClose
   alias FootballMarketWeb.PortfolioComponents
 
   @tag timeout: 120_000
@@ -22,9 +23,35 @@ defmodule FootballMarket.E2E.MarketJourneyTest do
     published = record_performance_and_quote!(fixture, mapping.id, %{goals: 2, assists: 1})
     assert published.quote.performance_sequence == 1
 
+    {:ok, defender} =
+      Catalog.create_player(%{
+        team_id: fixture.home_team.id,
+        position_id: fixture.positions.def.id,
+        catalog_identity: "e2e-defender",
+        display_name: "E2E Defender"
+      })
+
+    {:ok, %{outcome: :issued}} = Market.initialize_player(defender.id)
+
+    defender_fixture = %{fixture | player: defender}
+
+    defender_quote =
+      record_performance_and_quote!(defender_fixture, mapping.id, %{
+        goals: 1,
+        assists: 0,
+        shots_on_target: 0,
+        tackles: 8,
+        interceptions: 6
+      })
+
     # 3. Verify ranking includes the quoted player
-    assert {:ok, %{entries: [%{player_id: pid, position: 1}]}} = Ranking.read()
+    assert {:ok,
+            %{entries: [%{player_id: pid, position: 1}, %{player_id: second_id, position: 2}]}} =
+             Ranking.read()
+
     assert pid == fixture.player.id
+    assert second_id == defender.id
+    assert Decimal.compare(published.quote.unit_price, defender_quote.quote.unit_price) == :gt
 
     # 4. Investor buys tokens via REST API
     jwt_conn = build_conn() |> with_jwt(investor)
@@ -93,7 +120,80 @@ defmodule FootballMarket.E2E.MarketJourneyTest do
     )
 
     assert_missing_quote_values(investor, fixture.player.id)
-    assert_browser_parity(investor, fixture, published.quote)
+
+    # Switch from General to Por posición, run the queued market close, and
+    # verify that both prices and ranking use the newly active configuration.
+    admin_conn = build_conn() |> with_browser_session(admin)
+    {:ok, admin_view, _html} = live(admin_conn, "/administration")
+    admin_assigns = :sys.get_state(admin_view.pid).socket.assigns
+    position_version = Enum.find(admin_assigns.versions, &(&1.strategy_id == "position_aware"))
+
+    assert position_version
+
+    activation_html =
+      render_click(admin_view, "activate", %{"version_id" => position_version.id})
+
+    assert activation_html =~ "Estrategia activa actualizada"
+    assert activation_html =~ "Recálculo de cierre encolado"
+    assert has_element?(admin_view, "#strategy-position_aware .active-configuration", "Activa")
+
+    assert [%Oban.Job{} = close_job] = Oban.Testing.all_enqueued(repo: Repo, worker: QuoteClose)
+    assert has_element?(admin_view, "#operation-job-#{close_job.id}", "En cola")
+
+    {:ok, pending_player_view, _html} =
+      live(browser_conn, "/players?player_id=#{fixture.player.id}")
+
+    assert has_element?(pending_player_view, "#quote-recalculation-pending")
+    GenServer.stop(pending_player_view.pid)
+
+    assert :ok = QuoteClose.perform(%Oban.Job{args: close_job.args})
+
+    assert {:ok, recalculated_forward} = Quotes.latest(fixture.player.id)
+    assert {:ok, recalculated_defender} = Quotes.latest(defender.id)
+    assert recalculated_forward.configuration_version_id == position_version.id
+    assert recalculated_defender.configuration_version_id == position_version.id
+    assert Decimal.compare(recalculated_forward.unit_price, published.quote.unit_price) == :gt
+
+    assert Decimal.compare(recalculated_defender.unit_price, recalculated_forward.unit_price) ==
+             :gt
+
+    assert {:ok, %{configuration: active, entries: [leader, runner_up]}} = Ranking.read()
+    assert active.id == position_version.id
+    assert leader.player_id == defender.id
+    assert leader.quote_id == recalculated_defender.id
+    assert runner_up.player_id == fixture.player.id
+    assert runner_up.quote_id == recalculated_forward.id
+
+    assert {:ok, forward_history} = Quotes.list_history(fixture.player.id)
+    assert Enum.any?(forward_history, &(&1.id == published.quote.id))
+    assert Enum.any?(forward_history, &(&1.id == recalculated_forward.id))
+
+    close_job
+    |> Ecto.Changeset.change(state: "completed", attempt: 1)
+    |> Repo.update!()
+
+    send(admin_view.pid, :refresh_operations)
+    assert has_element?(admin_view, "#operation-job-#{close_job.id}", "Completado")
+    GenServer.stop(admin_view.pid)
+
+    {:ok, player_view, player_html} =
+      browser_conn |> live("/players?player_id=#{fixture.player.id}")
+
+    assert player_html =~ Decimal.to_string(recalculated_forward.unit_price, :normal)
+    provenance = player_view |> element("#quote-provenance") |> render()
+    assert provenance =~ recalculated_forward.id
+    assert provenance =~ position_version.id
+    GenServer.stop(player_view.pid)
+
+    {:ok, ranking_view, ranking_html} = live(browser_conn, "/ranking")
+    assert ranking_html =~ "Por posición"
+    assert ranking_html =~ Decimal.to_string(recalculated_defender.unit_price, :normal)
+    [first_rank, second_rank] = :sys.get_state(ranking_view.pid).socket.assigns.ranking.entries
+    assert first_rank.player_id == defender.id
+    assert second_rank.player_id == fixture.player.id
+    GenServer.stop(ranking_view.pid)
+
+    assert_browser_parity(investor, fixture, recalculated_forward, published.quote)
   end
 
   defp assert_missing_quote_values(investor, player_id) do
@@ -141,8 +241,8 @@ defmodule FootballMarket.E2E.MarketJourneyTest do
   defp text_at(document, selector),
     do: document |> LazyHTML.query(selector) |> LazyHTML.text() |> String.trim()
 
-  defp assert_browser_parity(investor, fixture, quote) do
-    spectator = create_user!("spectator@e2e.example.com")
+  defp assert_browser_parity(investor, fixture, quote, transaction_quote) do
+    spectator = create_user!("spectator-#{System.unique_integer([:positive])}@e2e.example.com")
 
     assert {:ok, second_player} =
              Catalog.create_player(%{
@@ -157,6 +257,10 @@ defmodule FootballMarket.E2E.MarketJourneyTest do
 
     assert {:ok, {{127, 0, 0, 1}, port}} = ThousandIsland.listener_info(server)
 
+    current_value = Decimal.mult(quote.unit_price, 2)
+    historical_value = Decimal.mult(transaction_quote.unit_price, 2)
+    purchase_expenditure = Decimal.mult(transaction_quote.unit_price, 4)
+
     arguments = %{
       player: fixture.player.id,
       nextPlayer: second_player.id,
@@ -166,8 +270,35 @@ defmodule FootballMarket.E2E.MarketJourneyTest do
         team_id: fixture.player.team_id,
         position_id: fixture.player.position_id
       },
-      marketValue: Decimal.to_string(Decimal.mult(quote.unit_price, 2), :normal),
-      tradingValue: Decimal.to_string(Decimal.mult(quote.unit_price, 4), :normal),
+      marketValue: Decimal.to_string(current_value, :normal),
+      portfolioValues:
+        Enum.map(
+          [
+            current_value,
+            historical_value,
+            purchase_expenditure,
+            historical_value,
+            historical_value,
+            Decimal.new(0),
+            Decimal.sub(current_value, historical_value),
+            Decimal.sub(current_value, historical_value)
+          ],
+          &Decimal.to_string(&1, :normal)
+        ),
+      closedPortfolioValues:
+        Enum.map(
+          [
+            Decimal.new(0),
+            Decimal.new(0),
+            purchase_expenditure,
+            Decimal.add(historical_value, current_value),
+            Decimal.sub(historical_value, current_value),
+            Decimal.sub(current_value, historical_value),
+            Decimal.new(0),
+            Decimal.sub(current_value, historical_value)
+          ],
+          &Decimal.to_string(&1, :normal)
+        ),
       date: Date.utc_today()
     }
 
@@ -215,7 +346,10 @@ defmodule FootballMarket.E2E.MarketJourneyTest do
 
     {:ok, orders, _html} = live(conn, "/conditional-orders")
     order_id = order["data"]["id"]
-    assert orders |> element("#conditional-order-#{order_id}") |> render() =~ quote.id
+
+    assert orders |> element("#conditional-order-#{order_id}") |> render() =~
+             quote.id
+
     GenServer.stop(orders.pid)
 
     request_key = :sys.get_state(card.pid).socket.assigns.trade_key

@@ -58,10 +58,17 @@ defmodule FootballMarketWeb.AdministrationLive do
              id,
              socket.assigns.active_version_id
            ) do
-        {:ok, _} ->
-          _ = Sync.run_support_job("quote_close")
+        {:ok, %{version: version}} ->
+          case Sync.run_support_job({:quote_close, version.id}) do
+            {:ok, %{conflict?: true}} ->
+              "Estrategia activa actualizada. El recálculo de cierre ya está en cola; revisá su estado en Operaciones del mercado."
 
-          "Estrategia activa actualizada. La primera cotización se prepara en segundo plano; las siguientes cambian en el próximo cierre."
+            {:ok, _job} ->
+              "Estrategia activa actualizada. Recálculo de cierre encolado; el ranking y las fichas cambiarán al completarse."
+
+            _ ->
+              "Estrategia activa actualizada, pero no se pudo encolar el recálculo de cierre. Revisá Operaciones del mercado."
+          end
 
         {:error, :predecessor_conflict} ->
           "Otra sesión cambió la selección. Revisá la estrategia activa e intentá de nuevo."

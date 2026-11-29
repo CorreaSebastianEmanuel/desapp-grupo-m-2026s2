@@ -744,6 +744,13 @@
       "profile": "unit"
     },
     {
+      "id": "5afa49efa5e90ec80d513dd0",
+      "runner": "exunit",
+      "file": "test/quotes_test.exs",
+      "case_id": "FootballMarket.QuotesTest:test queued strategy closes pin their configuration and do not collide across switches",
+      "profile": "integration"
+    },
+    {
       "id": "5d0ee67ccf68127ed38a3d3b",
       "runner": "exunit",
       "file": "test/football_market/ranking_cache_test.exs",

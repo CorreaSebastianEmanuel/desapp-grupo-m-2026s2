@@ -152,6 +152,13 @@ defmodule FootballMarketWeb.WorkspaceComponents do
             >
               <.icon name="hero-cog-6-tooth" class="nav-icon" /><span>Administración</span>
             </a>
+            <a
+              :if={@administrator}
+              href="/administration/business-metrics"
+              aria-current={@destination == "/administration/business-metrics" && "page"}
+            >
+              <.icon name="hero-chart-bar" class="nav-icon" /><span>Métricas del negocio</span>
+            </a>
           </nav>
           <div class="sidebar-note">
             <span class="sidebar-note-mark" aria-hidden="true">↗</span>

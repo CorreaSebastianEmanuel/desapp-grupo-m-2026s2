@@ -64,8 +64,8 @@ defmodule FootballMarket.OrdersTest do
   test "expired order becomes terminal when evaluated" do
     market = create_tradable_market!("1000.00")
     investor = actor_for(market.investor)
-    {:ok, order} = create_order(market, investor, 1, market.quote.unit_price, 1)
-    Process.sleep(1_100)
+    {:ok, order} = create_order(market, investor, 1, market.quote.unit_price, 3)
+    Process.sleep(3_100)
 
     assert :ok = OrderEvaluation.recover()
     assert {:ok, expired} = Market.get_conditional_order(investor, order.id)

@@ -660,7 +660,12 @@ defmodule FootballMarket.Statistics.Freshness do
 
   @preload_batch_size 20
 
-  def preload(limit \\ @preload_batch_size) when is_integer(limit) and limit > 0 do
+  def preload do
+    config = Application.get_env(:football_market, __MODULE__, [])
+    preload(Keyword.get(config, :preload_batch_size, @preload_batch_size))
+  end
+
+  def preload(limit) when is_integer(limit) and limit > 0 do
     _ =
       Catalog.list_players_for_statistics()
       |> Enum.reduce_while(0, &preload_player(&1, &2, limit))

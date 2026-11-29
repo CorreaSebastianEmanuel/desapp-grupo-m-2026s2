@@ -495,7 +495,10 @@ defmodule FootballMarketWeb.WorkspaceComponents do
             <% end %>
           </section>
           <a
-            :if={@quote && !@initial_recipient && !@initial_recipient_unavailable}
+            :if={
+              @quote && performance_quote?(@quote) && !@initial_recipient &&
+                !@initial_recipient_unavailable
+            }
             href={~p"/conditional-orders?player_id=#{@card.player.id}"}
             class="conditional-trade-link"
           ><.icon name="hero-adjustments-horizontal" class="button-icon" /> Crear orden condicional</a>

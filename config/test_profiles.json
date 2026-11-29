@@ -1143,6 +1143,13 @@
       "profile": "unit"
     },
     {
+      "id": "93782771d910d31515baebd4",
+      "runner": "exunit",
+      "file": "test/orders_test.exs",
+      "case_id": "FootballMarket.OrdersTest:test purchase waits for a performance quote when only the issuance reference exists",
+      "profile": "integration"
+    },
+    {
       "id": "984d7b0d070a91af13dbd049",
       "runner": "python",
       "file": "test/scripts/test_profile_runner_test.py",
@@ -1890,6 +1897,13 @@
       "file": "test/scripts/test_profile_components_test.py",
       "case_id": "test.scripts.test_profile_components_test.ComponentsTest.test_nested_integration_shell_suites_are_discovered_and_owned",
       "profile": "unit"
+    },
+    {
+      "id": "f87074a4fb882166f3d00759",
+      "runner": "exunit",
+      "file": "test/web/workspace_live_test.exs",
+      "case_id": "FootballMarketWeb.WorkspaceLiveTest:test explains that purchases and conditional orders wait for a performance quote",
+      "profile": "integration"
     },
     {
       "id": "f92b373c40af6d4f13acd7c2",

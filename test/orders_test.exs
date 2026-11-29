@@ -9,6 +9,41 @@ defmodule FootballMarket.OrdersTest do
   alias FootballMarket.Repo
   alias FootballMarket.Workers.ConditionalOrderEvaluation
 
+  test "purchase waits for a performance quote when only the issuance reference exists" do
+    market = create_issuance_only_market!("1000.00")
+    investor = actor_for(market.investor)
+    before_purchases = Repo.aggregate(Purchase, :count)
+    {:ok, before_balance} = Market.credit_balance(investor)
+
+    assert {:error, %{kind: :quote_unavailable}} =
+             Market.purchase(investor, %{
+               player_id: market.player.id,
+               quantity: 1,
+               request_key: "no-performance-quote"
+             })
+
+    {:ok, order} =
+      create_order(market, investor, 1, Decimal.new("100.00"))
+
+    assert {:ok, pending} = Market.evaluate_conditional_order(order.id)
+    assert pending.status == "pending"
+    assert pending.execution == nil
+    assert Repo.aggregate(Purchase, :count) == before_purchases
+    assert {:ok, unchanged_balance} = Market.credit_balance(investor)
+    assert Decimal.equal?(unchanged_balance, before_balance)
+
+    kickoff = DateTime.add(DateTime.utc_now(), -7_200, :second) |> DateTime.truncate(:microsecond)
+
+    published =
+      record_performance_and_quote!(market, market.mapping.id, %{goals: 1, kickoff_at: kickoff})
+
+    assert {:ok, executed} = Market.evaluate_conditional_order(order.id)
+    assert executed.status == "executed"
+    assert executed.execution.purchase_id
+    assert Repo.get!(Purchase, executed.execution.purchase_id).quote_id == published.quote.id
+    assert Repo.aggregate(Purchase, :count) == before_purchases + 1
+  end
+
   test "creation enqueues evaluation and worker executes exactly once" do
     market = create_tradable_market!("1000.00")
     investor = actor_for(market.investor)

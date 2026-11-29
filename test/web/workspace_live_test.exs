@@ -7,7 +7,19 @@ defmodule FootballMarketWeb.WorkspaceLiveTest do
     conn = build_conn() |> with_browser_session(market.investor)
 
     # /players list & player card
-    {:ok, _view, html} = live(conn, "/players")
+    {:ok, view, html} = live(conn, "/players")
+    refute html =~ market.player.display_name
+    assert html =~ "Para explorar sin nombre"
+
+    html =
+      render_submit(view, "search_players", %{
+        "player_search" => "",
+        "league_id" => "",
+        "team_id" => "",
+        "position_id" => "",
+        "page_size" => "25"
+      })
+
     assert html =~ market.player.display_name
 
     {:ok, card_view, card_html} = live(conn, "/players?player_id=#{market.player.id}")
@@ -55,6 +67,44 @@ defmodule FootballMarketWeb.WorkspaceLiveTest do
 
     assert created_html =~ "Orden creada."
     assert created_html =~ "Pendiente"
+  end
+
+  test "does not query catalog results until search or explicit browse is submitted" do
+    fixture = create_catalog_fixture!()
+    conn = build_conn() |> with_browser_session(create_user!())
+
+    {:ok, view, html} = live(conn, "/players")
+    refute html =~ fixture.player.display_name
+    refute has_element?(view, "#player-search-results")
+    assert has_element?(view, ".catalog-hint", "Para explorar sin nombre")
+    assert :sys.get_state(view.pid).socket.assigns.search_performed == false
+
+    browsed =
+      render_submit(view, "search_players", %{
+        "player_search" => "",
+        "league_id" => "",
+        "team_id" => "",
+        "position_id" => ""
+      })
+
+    assert browsed =~ fixture.player.display_name
+    assert :sys.get_state(view.pid).socket.assigns.search_performed == true
+  end
+
+  test "returning to an untouched catalog clears the prior search error" do
+    conn = build_conn() |> with_browser_session(create_user!())
+    {:ok, view, error_html} = live(conn, "/players?league_id=not-a-uuid")
+
+    assert error_html =~ "La búsqueda no está disponible temporalmente"
+    assert :sys.get_state(view.pid).socket.assigns.player_search_unavailable
+
+    reset_html = view |> element("#catalog-reset") |> render_click()
+
+    refute reset_html =~ "La búsqueda no está disponible temporalmente"
+    refute has_element?(view, "#player-search-results")
+    assert has_element?(view, ".catalog-hint", "Para explorar sin nombre")
+    refute :sys.get_state(view.pid).socket.assigns.player_search_unavailable
+    assert is_nil(:sys.get_state(view.pid).socket.assigns.scouting_status)
   end
 
   test "keeps the workspace connected when a form event has malformed values or missing state" do

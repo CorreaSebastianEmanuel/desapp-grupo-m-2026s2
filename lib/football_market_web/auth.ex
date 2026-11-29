@@ -282,8 +282,14 @@ defmodule FootballMarketWeb.Plugs.BrowserAuth do
 
   def init(options), do: options
 
-  def destination(path) when path in ["/portfolio", "/conditional-orders", "/administration"],
-    do: path
+  def destination(path)
+      when path in [
+             "/portfolio",
+             "/conditional-orders",
+             "/administration",
+             "/administration/business-metrics"
+           ],
+      do: path
 
   def destination(_), do: "/portfolio"
 

@@ -75,6 +75,7 @@ defmodule FootballMarketWeb.Router do
         {FootballMarketWeb.Live.BrowserAuth, :administrator}
       ] do
       live "/administration", AdministrationLive, :index
+      live "/administration/business-metrics", BusinessMetricsLive, :index
 
       if Application.compile_env(:football_market, :local_admin_enabled, false) do
         live "/__local/ops", LocalAdminLive, :index

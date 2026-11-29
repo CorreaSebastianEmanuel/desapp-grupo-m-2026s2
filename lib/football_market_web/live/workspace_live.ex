@@ -640,7 +640,13 @@ defmodule FootballMarketWeb.WorkspaceLive do
     if submitted_catalog_query?(params) do
       load_player_page(socket, params)
     else
-      assign(socket, search_performed: false, player_results: [], catalog_pagination: nil)
+      assign(socket,
+        search_performed: false,
+        player_results: [],
+        catalog_pagination: nil,
+        scouting_status: nil,
+        player_search_unavailable: false
+      )
     end
   end
 

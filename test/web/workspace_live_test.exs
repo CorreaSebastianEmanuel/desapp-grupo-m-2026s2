@@ -91,6 +91,22 @@ defmodule FootballMarketWeb.WorkspaceLiveTest do
     assert :sys.get_state(view.pid).socket.assigns.search_performed == true
   end
 
+  test "returning to an untouched catalog clears the prior search error" do
+    conn = build_conn() |> with_browser_session(create_user!())
+    {:ok, view, error_html} = live(conn, "/players?league_id=not-a-uuid")
+
+    assert error_html =~ "La búsqueda no está disponible temporalmente"
+    assert :sys.get_state(view.pid).socket.assigns.player_search_unavailable
+
+    reset_html = view |> element("#catalog-reset") |> render_click()
+
+    refute reset_html =~ "La búsqueda no está disponible temporalmente"
+    refute has_element?(view, "#player-search-results")
+    assert has_element?(view, ".catalog-hint", "Para explorar sin nombre")
+    refute :sys.get_state(view.pid).socket.assigns.player_search_unavailable
+    assert is_nil(:sys.get_state(view.pid).socket.assigns.scouting_status)
+  end
+
   test "keeps the workspace connected when a form event has malformed values or missing state" do
     market = create_tradable_market!()
     conn = with_browser_session(build_conn(), market.investor)

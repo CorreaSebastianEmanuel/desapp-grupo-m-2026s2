@@ -1157,6 +1157,13 @@
       "profile": "unit"
     },
     {
+      "id": "a04c8134beec19ee82d4ef54",
+      "runner": "exunit",
+      "file": "test/web/workspace_live_test.exs",
+      "case_id": "FootballMarketWeb.WorkspaceLiveTest:test returning to an untouched catalog clears the prior search error",
+      "profile": "integration"
+    },
+    {
       "id": "a060727867537a52e1e0f656",
       "runner": "exunit",
       "file": "test/web/api_test.exs",

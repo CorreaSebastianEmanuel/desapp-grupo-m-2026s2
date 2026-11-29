@@ -495,7 +495,11 @@ defmodule FootballMarketWeb.WorkspaceLive do
 
     if params["player_id"],
       do: load_card(socket, params["player_id"], params),
-      else: socket |> load_card(nil, params) |> load_player_page(params)
+      else:
+        socket
+        |> load_card(nil, params)
+        |> load_catalog_filter_options()
+        |> load_submitted_catalog_query(params)
   end
 
   defp load_destination(socket, "/transactions", params),
@@ -578,12 +582,6 @@ defmodule FootballMarketWeb.WorkspaceLive do
   end
 
   defp load_player_page(socket, params) do
-    filter_options =
-      case Catalog.filter_options() do
-        {:ok, options} -> options
-        _ -> socket.assigns.catalog_filter_options
-      end
-
     filters =
       params
       |> Enum.filter(fn {k, v} -> k in ["league_id", "team_id", "position_id"] and v != "" end)
@@ -613,7 +611,6 @@ defmodule FootballMarketWeb.WorkspaceLive do
           maybe_scout_name_miss(params["q"], filters, page.players, params["cursor"])
 
         assign(socket,
-          catalog_filter_options: filter_options,
           catalog_pagination: page.pagination,
           player_results: players,
           search_performed: true,
@@ -623,7 +620,6 @@ defmodule FootballMarketWeb.WorkspaceLive do
 
       {:error, _} ->
         assign(socket,
-          catalog_filter_options: filter_options,
           player_results: [],
           catalog_pagination: nil,
           search_performed: true,
@@ -631,6 +627,28 @@ defmodule FootballMarketWeb.WorkspaceLive do
           player_search_unavailable: true
         )
     end
+  end
+
+  defp load_catalog_filter_options(socket) do
+    case Catalog.filter_options() do
+      {:ok, options} -> assign(socket, catalog_filter_options: options)
+      _ -> socket
+    end
+  end
+
+  defp load_submitted_catalog_query(socket, params) do
+    if submitted_catalog_query?(params) do
+      load_player_page(socket, params)
+    else
+      assign(socket, search_performed: false, player_results: [], catalog_pagination: nil)
+    end
+  end
+
+  defp submitted_catalog_query?(params) do
+    Enum.any?(params, fn {key, value} ->
+      key in ["q", "league_id", "team_id", "position_id", "cursor", "page_size"] and
+        value not in [nil, ""]
+    end)
   end
 
   defp maybe_scout_name_miss(name, filters, [], nil) when is_binary(name) and name != "" do

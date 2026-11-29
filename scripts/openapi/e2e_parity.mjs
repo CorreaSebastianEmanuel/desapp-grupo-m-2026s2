@@ -20,6 +20,8 @@ async function signIn(page, email, password) {
 async function catalog(page) {
   await page.goto(base + '/players');
   await page.waitForSelector('.phx-connected #player-catalog-search');
+  assert.equal(await page.locator('#player-search-results').count(), 0);
+  assert.match(await page.locator('.catalog-hint').textContent(), /Para explorar sin nombre/);
   const catalogUrl = page.url();
   assert.equal(await page.locator('#player-catalog-search').getAttribute('phx-change'), null);
   await page.locator('#player-search').fill(fixture.name);

@@ -639,6 +639,13 @@
       "profile": "unit"
     },
     {
+      "id": "4ed9d1a9b66a884d2b99f89f",
+      "runner": "exunit",
+      "file": "test/web/workspace_live_test.exs",
+      "case_id": "FootballMarketWeb.WorkspaceLiveTest:test does not query catalog results until search or explicit browse is submitted",
+      "profile": "integration"
+    },
+    {
       "id": "4ff3a5504556a29fd14acfd3",
       "runner": "python",
       "file": "test/scripts/sobelow_ci_test.py",

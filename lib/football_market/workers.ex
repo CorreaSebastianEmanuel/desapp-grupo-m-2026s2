@@ -140,10 +140,8 @@ defmodule FootballMarket.Workers.QuoteClose do
   def perform(%Oban.Job{}), do: perform_close(:active)
 
   defp perform_close(selector) do
-    case FootballMarket.Quotes.Closing.run_close(selector) do
-      {:ok, _counts} -> :ok
-      {:error, reason} -> {:error, reason}
-    end
+    {:ok, _counts} = FootballMarket.Quotes.Closing.run_close(selector)
+    :ok
   end
 end
 

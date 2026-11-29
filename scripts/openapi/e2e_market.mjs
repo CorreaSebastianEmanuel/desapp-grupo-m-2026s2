@@ -29,8 +29,7 @@ try {
   phase = 'catalog-search';
   await page.waitForSelector('.phx-connected #player-catalog-search');
   await page.getByLabel('Nombre del jugador', {exact: true}).fill(name);
-  await page.waitForURL(url => url.searchParams.get('q') === name);
-  assert.equal(await page.locator('#player-search').getAttribute('phx-debounce'), '300');
+  assert.equal(await page.locator('#player-catalog-search').getAttribute('phx-change'), null);
   phase = 'combined-catalog-filters';
   const filters = JSON.parse(filtersJson);
   await page.locator('#catalog-league').selectOption(filters.league_id);

@@ -324,11 +324,7 @@ defmodule FootballMarketWeb.WorkspaceLive do
     if is_binary(search) and Enum.all?(Map.values(filters), &is_binary/1) do
       query = entered_values(Map.put(filters, "q", String.trim(search)))
 
-      {:noreply,
-       push_patch(socket,
-         to: "/players?" <> URI.encode_query(query),
-         replace: Map.has_key?(params, "_target")
-       )}
+      {:noreply, push_patch(socket, to: "/players?" <> URI.encode_query(query))}
     else
       {:noreply, socket}
     end

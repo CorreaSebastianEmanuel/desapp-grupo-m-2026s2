@@ -20,11 +20,14 @@ async function signIn(page, email, password) {
 async function catalog(page) {
   await page.goto(base + '/players');
   await page.waitForSelector('.phx-connected #player-catalog-search');
+  const catalogUrl = page.url();
+  assert.equal(await page.locator('#player-catalog-search').getAttribute('phx-change'), null);
   await page.locator('#player-search').fill(fixture.name);
   for (const [key, value] of Object.entries(fixture.filters)) {
     await page.locator(`[name=${key}]`).selectOption(value);
   }
   await page.locator('#catalog-page-size').selectOption('1');
+  assert.equal(page.url(), catalogUrl);
   await page.getByRole('button', {name: 'Buscar jugadores'}).click();
 
   const next = page.locator('#catalog-next');

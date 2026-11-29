@@ -39,12 +39,11 @@
     </div>
   </div>
   <div :if={!@card} class="catalog-search-card">
-    <form id="player-catalog-search" phx-submit="search_players" phx-change="search_players">
+    <form id="player-catalog-search" phx-submit="search_players">
       <label for="player-search">Nombre del jugador</label>
       <div class="player-search-controls">
         <input
           id="player-search"
-          phx-debounce="300"
           name="player_search"
           type="search"
           placeholder="Buscá por nombre o apellido…"

@@ -1,9 +1,9 @@
 # Administration LiveViews:
-#   * `FootballMarketWeb.AdministrationLive` (`/administration`) — valuation strategy selector
+#   * `FootballMarketWeb.AdministrationLive` (`/administration`) — strategies and market operations
 #   * `FootballMarketWeb.LocalAdminLive` (`/__local/ops`) — local dev operational dashboard
 
 defmodule FootballMarketWeb.AdministrationLive do
-  @moduledoc "Administrator UI to inspect and switch between the two valuation strategies."
+  @moduledoc "Administrator UI for valuation strategies and background operations."
   use FootballMarketWeb, :live_view
 
   import FootballMarketWeb.WorkspaceComponents, only: [shell: 1, metric_name: 1, role_name: 1]
@@ -12,12 +12,43 @@ defmodule FootballMarketWeb.AdministrationLive do
   alias FootballMarket.Valuation.Configurations
   alias FootballMarketWeb.Workspace.Helpers, as: Session
 
+  @operations_refresh_ms 10_000
+  @job_labels %{
+    "CatalogSync" => "Sincronización del catálogo",
+    "StatisticsImport" => "Importación de estadísticas",
+    "StatisticsPreload" => "Revisión de estadísticas",
+    "QuoteCalculation" => "Cálculo de cotización",
+    "QuoteClose" => "Recálculo de cierre",
+    "QuoteRecovery" => "Recuperación de cotizaciones",
+    "ConditionalOrderEvaluation" => "Evaluación de órdenes",
+    "ConditionalOrderRecovery" => "Recuperación de órdenes"
+  }
+  @job_states %{
+    "available" => "En cola",
+    "scheduled" => "Programado",
+    "executing" => "En ejecución",
+    "retryable" => "Pendiente de reintento",
+    "suspended" => "Suspendido",
+    "completed" => "Completado",
+    "cancelled" => "Cancelado",
+    "discarded" => "Fallido"
+  }
+
   def mount(_, _, socket) do
+    if connected?(socket),
+      do: Process.send_after(self(), :refresh_operations, @operations_refresh_ms)
+
     {:ok,
      socket
-     |> assign(notice: nil)
+     |> assign(notice: nil, operations_notice: nil)
      |> Session.reload_credit_balance()
-     |> reload()}
+     |> reload()
+     |> load_operations()}
+  end
+
+  def handle_info(:refresh_operations, socket) do
+    Process.send_after(self(), :refresh_operations, @operations_refresh_ms)
+    {:noreply, load_operations(socket)}
   end
 
   def handle_event("activate", %{"version_id" => id}, socket) do
@@ -39,7 +70,36 @@ defmodule FootballMarketWeb.AdministrationLive do
           "No se pudo activar la estrategia seleccionada."
       end
 
-    {:noreply, socket |> assign(notice: notice) |> reload()}
+    {:noreply, socket |> assign(notice: notice) |> reload() |> load_operations()}
+  end
+
+  def handle_event("sync_catalog", _params, socket) do
+    notice =
+      if Sync.football_data_configured?() do
+        case Enum.count(Sync.enqueue_all_catalogs(), &match?({:ok, _}, &1)) do
+          0 -> "No se pudo encolar la sincronización del catálogo."
+          count -> "Sincronización solicitada para #{count} de las cinco ligas."
+        end
+      else
+        "Configurá el proveedor del catálogo para sincronizar las ligas."
+      end
+
+    {:noreply, socket |> assign(operations_notice: notice) |> load_operations()}
+  end
+
+  def handle_event("recalculate_quotes", _params, socket) do
+    notice =
+      if Sync.quote_mapping_configured?() and match?({:ok, _}, Configurations.active()) do
+        case Sync.run_support_job("quote_close") do
+          {:ok, %{conflict?: true}} -> "Ya hay un recálculo de cierre pendiente."
+          {:ok, _job} -> "Recálculo de cierre encolado."
+          _ -> "No se pudo encolar el recálculo de cierre."
+        end
+      else
+        "Seleccioná una estrategia y configurá la conversión a créditos para recalcular."
+      end
+
+    {:noreply, socket |> assign(operations_notice: notice) |> load_operations()}
   end
 
   def handle_event(_, _, socket),
@@ -58,6 +118,20 @@ defmodule FootballMarketWeb.AdministrationLive do
         assign(socket, versions: [], active_version_id: nil, configurations_unavailable: true)
     end
   end
+
+  defp load_operations(socket) do
+    assign(socket,
+      jobs: Sync.recent_job_statuses(),
+      catalog_sync_configured: Sync.football_data_configured?(),
+      quote_mapping_configured: Sync.quote_mapping_configured?()
+    )
+  end
+
+  defp job_label("FootballMarket.Workers." <> name),
+    do: Map.get(@job_labels, name, "Otro trabajo")
+
+  defp job_label(_), do: "Otro trabajo"
+  defp job_state(state), do: Map.get(@job_states, state, "Desconocido")
 
   defp title("balanced"), do: "General"
   defp title("position_aware"), do: "Por posición"
@@ -200,6 +274,82 @@ defmodule FootballMarketWeb.AdministrationLive do
             </article>
           </section>
         </div>
+
+        <section
+          id="administration-operations"
+          class="surface-panel"
+          aria-labelledby="operations-heading"
+        >
+          <h2 id="operations-heading">Operaciones del mercado</h2>
+          <div class="administration-operation-actions">
+            <button
+              type="button"
+              class="secondary-button"
+              phx-click="sync_catalog"
+              phx-disable-with="Encolando…"
+              disabled={!@catalog_sync_configured}
+            >Sincronizar catálogo</button>
+            <button
+              type="button"
+              class="secondary-button"
+              phx-click="recalculate_quotes"
+              phx-disable-with="Encolando…"
+              disabled={!@quote_mapping_configured || is_nil(@active_version_id)}
+            >Ejecutar recálculo de cierre</button>
+          </div>
+          <p :if={!@catalog_sync_configured} class="section-description">
+            Configurá el proveedor del catálogo para sincronizar las cinco ligas.
+          </p>
+          <p
+            :if={!@quote_mapping_configured || is_nil(@active_version_id)}
+            class="section-description"
+          >
+            Para recalcular, seleccioná una estrategia y configurá la conversión a créditos.
+          </p>
+          <p
+            :if={@operations_notice}
+            id="administration-operations-notice"
+            class="strategy-notice"
+            role="status"
+          >
+            {@operations_notice}
+          </p>
+
+          <h3 id="administration-jobs-heading">Trabajos recientes</h3>
+          <%= case @jobs do %>
+            <% {:ok, []} -> %>
+              <p id="administration-jobs-empty">Todavía no hay trabajos registrados.</p>
+            <% {:ok, jobs} -> %>
+              <div
+                class="table-scroll administration-jobs"
+                role="region"
+                aria-labelledby="administration-jobs-heading"
+                tabindex="0"
+              >
+                <table id="administration-jobs">
+                  <thead>
+                    <tr>
+                      <th scope="col">Trabajo</th><th scope="col">Estado</th><th scope="col">
+                        Intentos
+                      </th><th scope="col">Encolado (UTC)</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    <tr :for={job <- jobs} id={"operation-job-#{job.id}"}>
+                      <th scope="row">{job_label(job.worker)} · #{job.id}</th>
+                      <td>{job_state(job.state)}</td>
+                      <td>{job.attempt} / {job.max_attempts}</td>
+                      <td>{Calendar.strftime(job.inserted_at, "%d/%m/%Y %H:%M:%S")}</td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+            <% {:error, :unavailable} -> %>
+              <p id="administration-jobs-unavailable" role="status">
+                El estado de los trabajos no está disponible en este momento.
+              </p>
+          <% end %>
+        </section>
       </section>
     </.shell>
     """

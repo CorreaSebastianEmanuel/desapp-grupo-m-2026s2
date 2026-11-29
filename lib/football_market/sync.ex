@@ -1,7 +1,7 @@
 defmodule FootballMarket.Sync do
   @moduledoc """
   Coordinates catalog sync, player statistics refresh, scouting execution, and
-  the local development operations snapshot (`/__local/ops`).
+  operational job inspection.
   """
 
   import Ecto.Query
@@ -17,6 +17,7 @@ defmodule FootballMarket.Sync do
   @fotmob_providers ["fotmob-public-html", "fotmob-public-html-v1"]
   @known_queues ["catalog_sync", "statistics_import", "quote_calculation", "conditional_orders"]
   @hidden_queues ["catalog_scout"]
+  @pending_job_uniqueness [period: :infinity, fields: [:worker, :args], states: :incomplete]
 
   # --- Catalog & Statistics Sync ---
 
@@ -36,14 +37,9 @@ defmodule FootballMarket.Sync do
     year = current_season_year()
 
     Enum.map(@supported_leagues, fn code ->
-      Oban.insert(
-        Oban,
-        CatalogSync.new(%{
-          "league_code" => code,
-          "start_year" => year,
-          "end_year" => year + 1
-        })
-      )
+      %{league_code: code, start_year: year, end_year: year + 1}
+      |> CatalogSync.new(unique: @pending_job_uniqueness)
+      |> enqueue_job()
     end)
   end
 
@@ -515,7 +511,26 @@ defmodule FootballMarket.Sync do
     )
   end
 
-  # --- Local Ops Dashboard Snapshot & Commands (`/__local/ops`) ---
+  # --- Operations snapshots and commands ---
+
+  @doc "Returns a bounded list of recent jobs without their arguments or errors."
+  def recent_job_statuses do
+    query =
+      from j in Oban.Job,
+        where: j.queue in ^@known_queues,
+        order_by: [desc: j.inserted_at, desc: j.id],
+        limit: 20,
+        select: map(j, [:id, :worker, :state, :attempt, :max_attempts, :inserted_at])
+
+    {:ok, Repo.all(query, timeout: 2_000)}
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error] -> {:error, :unavailable}
+  end
+
+  def quote_mapping_configured? do
+    mapping_id = Application.get_env(:football_market, :quote_mapping_id)
+    match?({:ok, _}, Quotes.get_mapping(mapping_id))
+  end
 
   def ops_snapshot do
     %{
@@ -535,17 +550,17 @@ defmodule FootballMarket.Sync do
   end
 
   def run_support_job("quote_close"),
-    do: insert_support_job(QuoteClose.new(%{"mode" => "manual"}))
+    do: enqueue_job(QuoteClose.new(%{"mode" => "manual"}, unique: @pending_job_uniqueness))
 
   def run_support_job("quote_recovery"),
-    do: insert_support_job(QuoteRecovery.new(%{}))
+    do: enqueue_job(QuoteRecovery.new(%{}))
 
   def run_support_job("conditional_recovery"),
-    do: insert_support_job(ConditionalOrderRecovery.new(%{}))
+    do: enqueue_job(ConditionalOrderRecovery.new(%{}))
 
   def run_support_job(_), do: nil
 
-  defp insert_support_job(changeset) do
+  defp enqueue_job(changeset) do
     name =
       Application.get_env(:football_market, FootballMarket.Synchronization, [])
       |> Keyword.get(:oban_name, Oban)
@@ -577,7 +592,7 @@ defmodule FootballMarket.Sync do
     if today.month >= 7, do: today.year, else: today.year - 1
   end
 
-  defp football_data_configured? do
+  def football_data_configured? do
     token = System.get_env("FOOTBALL_DATA_ORG_TOKEN")
     is_binary(token) and String.trim(token) != ""
   end

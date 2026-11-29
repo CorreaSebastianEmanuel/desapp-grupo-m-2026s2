@@ -1318,6 +1318,13 @@
       "profile": "e2e"
     },
     {
+      "id": "b1a87f37689ebfd35237fe20",
+      "runner": "exunit",
+      "file": "test/web/admin_live_test.exs",
+      "case_id": "FootballMarketWeb.AdminLiveTest:test administrators enqueue configured operations once and inspect their job statuses",
+      "profile": "integration"
+    },
+    {
       "id": "b2bf001c1cc48cff0115b4d5",
       "runner": "exunit",
       "file": "test/accounts_test.exs",

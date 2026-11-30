@@ -27,6 +27,8 @@ defmodule FootballMarketWeb.BusinessMetricsTest do
 
     assert BusinessMetrics.snapshot(nil) == {:error, :unauthenticated}
     assert BusinessMetrics.snapshot(actor_for(user)) == {:error, :forbidden}
+    assert BusinessMetrics.dashboard_snapshot(nil) == {:error, :unauthenticated}
+    assert BusinessMetrics.dashboard_snapshot(actor_for(user)) == {:error, :forbidden}
   end
 
   test "empty retained sources return explicit zero counts and a database timestamp" do
@@ -164,10 +166,61 @@ defmodule FootballMarketWeb.BusinessMetricsTest do
     assert later.jobs.counts.by_state["completed"] == 0
   end
 
-  test "one snapshot excludes trades and jobs committed between its aggregate reads" do
+  test "daily counts include events by UTC completion date and zero-fill the seven-day window" do
+    market = create_tradable_market!()
+    investor = actor_for(market.investor)
+
+    assert {:ok, _} =
+             Market.purchase(investor, %{
+               player_id: market.player.id,
+               quantity: 2,
+               request_key: "daily-purchase"
+             })
+
+    assert {:ok, _} =
+             Market.sale(investor, %{
+               player_id: market.player.id,
+               quantity: 1,
+               request_key: "daily-sale"
+             })
+
+    %{rows: [[now]]} = Repo.query!("SELECT transaction_timestamp()")
+    today = DateTime.to_date(now)
+    first = DateTime.new!(Date.add(today, -6), ~T[00:00:00.000000], "Etc/UTC")
+    before_window = DateTime.add(first, -1, :microsecond)
+    after_cutoff = DateTime.add(now, 3600, :second)
+
+    for timestamp <- [first, before_window, after_cutoff] do
+      Repo.insert!(%Oban.Job{
+        state: "completed",
+        queue: "default",
+        worker: "DailyProbe",
+        inserted_at: before_window,
+        completed_at: timestamp
+      })
+    end
+
+    Repo.insert!(%Oban.Job{
+      state: "discarded",
+      queue: "default",
+      worker: "DailyProbe",
+      inserted_at: before_window,
+      discarded_at: DateTime.add(first, 2, :day)
+    })
+
+    assert {:ok, %{daily: daily}} = BusinessMetrics.dashboard_snapshot(actor_for(market.admin))
+    assert Enum.map(daily, & &1.date) == Enum.to_list(Date.range(DateTime.to_date(first), today))
+    assert Enum.map(daily, & &1.completed_jobs) == [1, 0, 0, 0, 0, 0, 0]
+    assert Enum.map(daily, & &1.discarded_jobs) == [0, 0, 1, 0, 0, 0, 0]
+    assert Enum.sum(Enum.map(daily, & &1.purchases)) == 1
+    assert Enum.sum(Enum.map(daily, & &1.sales)) == 1
+    assert Enum.sum(Enum.map(daily, & &1.performance_quotes)) == 1
+  end
+
+  test "one dashboard snapshot excludes trades and jobs committed between its aggregate reads" do
     market = create_tradable_market!()
     actor = actor_for(market.admin)
-    {:ok, before_snapshot} = BusinessMetrics.snapshot(actor)
+    {:ok, before_snapshot} = BusinessMetrics.dashboard_snapshot(actor)
     parent = self()
     handler = "business-metrics-snapshot-#{System.unique_integer([:positive])}"
 
@@ -181,7 +234,7 @@ defmodule FootballMarketWeb.BusinessMetricsTest do
 
     on_exit(fn -> :telemetry.detach(handler) end)
 
-    task = Task.async(fn -> BusinessMetrics.snapshot(actor) end)
+    task = Task.async(fn -> BusinessMetrics.dashboard_snapshot(actor) end)
     assert_receive {:snapshot_paused, reader}, 5000
 
     try do
@@ -192,7 +245,12 @@ defmodule FootballMarketWeb.BusinessMetricsTest do
                  request_key: "concurrent-metrics"
                })
 
-      Repo.insert!(%Oban.Job{state: "completed", queue: "default", worker: "PrivateWorker"})
+      Repo.insert!(%Oban.Job{
+        state: "completed",
+        queue: "default",
+        worker: "PrivateWorker",
+        completed_at: DateTime.utc_now()
+      })
     after
       send(reader, :continue_snapshot)
     end
@@ -200,14 +258,19 @@ defmodule FootballMarketWeb.BusinessMetricsTest do
     assert {:ok, snapshot} = Task.await(task, 5000)
     assert snapshot.portfolio_activity == before_snapshot.portfolio_activity
     assert snapshot.jobs == before_snapshot.jobs
+    assert snapshot.daily == before_snapshot.daily
     :telemetry.detach(handler)
-    {:ok, later} = BusinessMetrics.snapshot(actor)
+    {:ok, later} = BusinessMetrics.dashboard_snapshot(actor)
     assert later.portfolio_activity.counts.purchases == %{count: 1, token_quantity: 2}
     assert later.jobs.counts.by_state["completed"] == 1
+    assert Enum.sum(Enum.map(later.daily, & &1.completed_jobs)) == 1
+    assert Enum.sum(Enum.map(later.daily, & &1.purchases)) == 1
   end
 
   def pause_snapshot(_event, _measurements, metadata, parent) do
-    if metadata[:source] == "market_quotes" and self() != parent do
+    if metadata[:source] == "market_quotes" and self() != parent and
+         not Process.get(:metrics_snapshot_paused, false) do
+      Process.put(:metrics_snapshot_paused, true)
       send(parent, {:snapshot_paused, self()})
 
       receive do

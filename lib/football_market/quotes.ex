@@ -123,8 +123,10 @@ defmodule FootballMarket.Quotes do
   alias FootballMarket.Catalog.Player
   alias FootballMarket.Market.Quote
   alias FootballMarket.Quotes.{Calculation, Evaluation, Mapping}
+  alias FootballMarket.Statistics.{Match, Performance}
   alias FootballMarket.Valuation.Configurations
-  alias FootballMarket.{Repo, Valuation}
+  alias FootballMarket.Workers.QuoteCalculation
+  alias FootballMarket.{Market, Repo, Valuation}
 
   @rounding_rule "two-half-away-v1"
 
@@ -210,9 +212,142 @@ defmodule FootballMarket.Quotes do
   returns the previously persisted calculation and quote.
   """
   def calculate_and_publish(subject, selector, mapping_id) when is_map(subject) do
+    calculate_and_publish(subject, selector, mapping_id, :any)
+  end
+
+  defp calculate_and_publish(subject, selector, mapping_id, mode) do
     with {:ok, mapping} <- get_mapping(mapping_id),
          {:ok, eval} <- Valuation.evaluate_player(subject.player_id, subject, selector) do
-      persist_calculation(subject, eval, mapping)
+      persist_calculation(subject, eval, mapping, mode)
+    end
+  end
+
+  @doc "Admits a first-quote job on the same transaction as a successful statistics import."
+  def enqueue_first(player_id, season_id) do
+    with {:ok, _} <- Ecto.UUID.cast(Application.get_env(:football_market, :quote_mapping_id)),
+         false <- has_performance_quote?(player_id) do
+      oban_name =
+        Application.get_env(:football_market, FootballMarket.Synchronization, [])
+        |> Keyword.get(:oban_name, Oban)
+
+      # New accepted facts must get an attempt even if a job with older evidence is still running.
+      evidence_count =
+        Repo.aggregate(
+          from(perf in Performance,
+            where: perf.player_id == ^player_id and perf.season_id == ^season_id
+          ),
+          :count
+        )
+
+      %{
+        player_id: player_id,
+        season_id: season_id,
+        initial_only: true,
+        evidence_count: evidence_count
+      }
+      |> QuoteCalculation.new(
+        priority: 0,
+        unique: [period: :infinity, fields: [:worker, :args], states: :incomplete]
+      )
+      |> then(&Oban.insert(oban_name, &1))
+    else
+      _ -> {:ok, :not_needed}
+    end
+  end
+
+  @doc "Calculates only the first performance quote, independently of the scheduled close."
+  def publish_first(player_id, season_id) do
+    if has_performance_quote?(player_id) do
+      ensure_first_quote_inventory(player_id)
+    else
+      mapping_id = Application.get_env(:football_market, :quote_mapping_id)
+
+      with {:ok, version} <- Configurations.active(),
+           {:ok, mapping} <- get_mapping(mapping_id),
+           {:ok, earliest, latest} <- performance_bounds(player_id, season_id),
+           :ok <- ensure_first_quote_inventory(player_id) do
+        calculate_first_window(player_id, season_id, earliest, latest, version, mapping)
+      end
+    end
+  end
+
+  @doc "Reads the job state for the first quote without admitting more work."
+  def first_quote_job_state(player_id, season_id) do
+    worker = Oban.Worker.to_string(QuoteCalculation)
+    args = %{player_id: player_id, season_id: season_id, initial_only: true}
+
+    Repo.one(
+      from job in Oban.Job,
+        where: job.worker == ^worker and fragment("? @> ?", job.args, type(^args, :map)),
+        order_by: [
+          desc: fragment("? IN ('available', 'scheduled', 'retryable', 'executing')", job.state),
+          desc: job.id
+        ],
+        limit: 1,
+        select: job.state
+    )
+  end
+
+  defp performance_bounds(player_id, season_id) do
+    now = DateTime.utc_now()
+
+    case Repo.one(
+           from perf in Performance,
+             join: match in Match,
+             on: match.id == perf.match_id,
+             where:
+               perf.player_id == ^player_id and perf.season_id == ^season_id and
+                 match.kickoff_at <= ^now,
+             select: {min(match.kickoff_at), max(match.kickoff_at)}
+         ) do
+      {nil, nil} -> {:error, :no_performances}
+      {earliest, latest} -> {:ok, earliest, latest}
+    end
+  end
+
+  defp ensure_first_quote_inventory(player_id) do
+    case Market.get_initial_issuance(player_id) do
+      {:ok, _} -> :ok
+      {:error, %{kind: :not_initialized}} -> initialize_first_quote_inventory(player_id)
+      error -> error
+    end
+  end
+
+  defp initialize_first_quote_inventory(player_id) do
+    case Application.get_env(:football_market, :initial_issuance_recipients, []) do
+      [account_id] when is_binary(account_id) and account_id != "" ->
+        with {:ok, _} <- Market.initialize_player(player_id), do: :ok
+
+      _ ->
+        :ok
+    end
+  end
+
+  defp calculate_first_window(player_id, season_id, earliest, latest, version, mapping) do
+    window = %{
+      player_id: player_id,
+      season_id: season_id,
+      week_start: DateTime.add(latest, -7 * 86_400, :second),
+      week_end: latest
+    }
+
+    result = evaluate_first_window(window, version, mapping)
+
+    if result == {:error, :no_performance_quote} and DateTime.before?(earliest, window.week_start),
+      do: evaluate_first_window(%{window | week_start: earliest}, version, mapping),
+      else: result
+  end
+
+  defp evaluate_first_window(window, version, mapping) do
+    with {:ok, evaluation} <- Valuation.evaluate_player(window.player_id, window, version),
+         {:ok, %{quote: %Quote{}}} <- persist_calculation(window, evaluation, mapping, :first) do
+      :ok
+    else
+      {:ok, :already_published} -> :ok
+      {:ok, %{quote: nil}} -> {:error, :no_performance_quote}
+      {:error, {:missing_metric, _}} -> {:error, :no_performance_quote}
+      {:error, :zero_minutes} -> {:error, :no_performance_quote}
+      error -> error
     end
   end
 
@@ -367,7 +502,7 @@ defmodule FootballMarket.Quotes do
 
   # --- Private Helpers ---
 
-  defp persist_calculation(subject, eval, mapping) do
+  defp persist_calculation(subject, eval, mapping, mode) do
     membership = Enum.sort(eval.performance_ids)
     version = eval.version
 
@@ -384,15 +519,22 @@ defmodule FootballMarket.Quotes do
     Repo.transaction(fn ->
       Repo.one!(from p in Player, where: p.id == ^subject.player_id, lock: "FOR UPDATE")
 
-      case Repo.one(from c in Calculation, where: c.canonical_identity == ^canonical_identity) do
-        %Calculation{} = existing ->
-          quote = Repo.one(from q in Quote, where: q.calculation_id == ^existing.id)
-          %{calculation: existing, quote: quote}
-
-        nil ->
-          insert_new_calculation!(subject, eval, mapping, membership, canonical_identity)
-      end
+      if mode == :first and has_performance_quote?(subject.player_id),
+        do: :already_published,
+        else:
+          persist_canonical_calculation(subject, eval, mapping, membership, canonical_identity)
     end)
+  end
+
+  defp persist_canonical_calculation(subject, eval, mapping, membership, canonical_identity) do
+    case Repo.one(from c in Calculation, where: c.canonical_identity == ^canonical_identity) do
+      %Calculation{} = existing ->
+        quote = Repo.one(from q in Quote, where: q.calculation_id == ^existing.id)
+        %{calculation: existing, quote: quote}
+
+      nil ->
+        insert_new_calculation!(subject, eval, mapping, membership, canonical_identity)
+    end
   end
 
   defp insert_new_calculation!(subject, eval, mapping, membership, canonical_identity) do

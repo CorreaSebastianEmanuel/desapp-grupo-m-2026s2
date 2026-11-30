@@ -83,6 +83,121 @@ defmodule FootballMarketWeb.WorkspaceLiveTest do
     assert html =~ "No se pueden comprar tokens hasta que se publique una cotización positiva."
   end
 
+  test "the open player card moves from searching to valuation to a confirmed purchase before close" do
+    create_admin!()
+    investor = create_user!()
+    fixture = create_catalog_fixture!()
+    create_active_strategy_and_mapping!(fixture.positions)
+
+    Application.put_env(:football_market, FootballMarket.Statistics.Freshness,
+      refresh_options_by_scope: %{
+        {"PL", 2026, 2027} => [source_ref: "fotmob-public-html"]
+      }
+    )
+
+    conn = build_conn() |> with_browser_session(investor)
+    {:ok, view, _} = live(conn, "/players?player_id=#{fixture.player.id}")
+
+    assert has_element?(
+             view,
+             "#player-preparation-announcement[role=status] #player-statistics-preparing",
+             fixture.player.display_name
+           )
+
+    assert has_element?(view, "#player-preparation [aria-current=step]", "Verificar estadísticas")
+    assert has_element?(view, "#player-preparation .player-preparation-scan")
+    refute has_element?(view, "#player-card .player-detail-grid")
+    refute has_element?(view, "#player-statistics-unavailable")
+
+    kickoff = DateTime.utc_now() |> DateTime.add(-3_600, :second)
+
+    assert {:ok, %{performances_added: 1}} =
+             import_verified_performance(fixture, "first-match", kickoff)
+
+    send(view.pid, :statistics_card_refresh)
+    assert has_element?(view, "#player-statistics")
+
+    assert has_element?(
+             view,
+             "#player-preparation-announcement[role=status] #player-quote-preparing",
+             "primera cotización"
+           )
+
+    assert is_reference(:sys.get_state(view.pid).socket.assigns.statistics_refresh_timer)
+    refute has_element?(view, "#trade-form")
+
+    second_kickoff = DateTime.add(kickoff, 60, :second)
+
+    assert {:ok, %{performances_added: 1}} =
+             import_verified_performance(fixture, "second-match", second_kickoff)
+
+    assert {:ok, %{performances_added: 0}} =
+             import_verified_performance(fixture, "second-match", second_kickoff)
+
+    assert %{success: 2} = Oban.drain_queue(queue: :quote_calculation)
+    send(view.pid, :statistics_card_refresh)
+
+    refute has_element?(view, "#player-preparation")
+    assert has_element?(view, "#trade-form button.trade-action-buy:not([disabled])")
+
+    html =
+      render_submit(view, "trade", %{
+        "side" => "buy",
+        "quantity" => "1",
+        "request_key" => :sys.get_state(view.pid).socket.assigns.trade_key
+      })
+
+    assert html =~ "Operación confirmada."
+
+    assert {:ok, %{performance_sequence: 1} = quote} =
+             FootballMarket.Quotes.latest(fixture.player.id)
+
+    assert {:ok, %{performances_added: 1}} =
+             import_verified_performance(
+               fixture,
+               "later-match",
+               DateTime.add(kickoff, 120, :second)
+             )
+
+    assert %{success: 0} = Oban.drain_queue(queue: :quote_calculation)
+    assert {:ok, ^quote} = FootballMarket.Quotes.latest(fixture.player.id)
+  end
+
+  defp import_verified_performance(fixture, identity, kickoff) do
+    FootballMarket.Statistics.import_performances(
+      fixture.season.id,
+      [
+        %{
+          match: %{
+            home_team_id: fixture.home_team.id,
+            away_team_id: fixture.away_team.id,
+            match_identity: identity,
+            kickoff_at: kickoff
+          },
+          performances: [
+            %{
+              player_id: fixture.player.id,
+              team_id: fixture.home_team.id,
+              position_id: fixture.player.position_id,
+              minutes_played: 90,
+              goals: 2,
+              assists: 1,
+              shots_on_target: 4,
+              tackles: 2,
+              interceptions: 1,
+              saves: 0,
+              goals_conceded: 0,
+              yellow_cards: 0,
+              red_cards: 0
+            }
+          ]
+        }
+      ],
+      provider: "fotmob-public-html",
+      player_id: fixture.player.id
+    )
+  end
+
   test "does not query catalog results until search or explicit browse is submitted" do
     fixture = create_catalog_fixture!()
     conn = build_conn() |> with_browser_session(create_user!())

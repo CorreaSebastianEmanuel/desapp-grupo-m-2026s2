@@ -17,21 +17,29 @@ defmodule FootballMarket.BusinessMetrics do
   @order_states ~w(pending executed cancelled expired rejected)
   @job_states ~w(suspended available scheduled executing retryable completed discarded cancelled)
   @sections ~w(quotes conditional_orders portfolio_activity ingestion jobs)a
+  @daily_days 7
 
-  def snapshot(%AuthenticatedActor{} = actor) do
-    if Accounts.administrator?(actor), do: {:ok, read_snapshot()}, else: {:error, :forbidden}
+  def snapshot(actor), do: authorized_snapshot(actor, false)
+
+  @doc "Includes recent daily activity for the administrator dashboard."
+  def dashboard_snapshot(actor), do: authorized_snapshot(actor, true)
+
+  defp authorized_snapshot(%AuthenticatedActor{} = actor, include_daily) do
+    if Accounts.administrator?(actor),
+      do: {:ok, read_snapshot(include_daily)},
+      else: {:error, :forbidden}
   end
 
-  def snapshot(_), do: {:error, :unauthenticated}
+  defp authorized_snapshot(_, _), do: {:error, :unauthenticated}
 
-  defp read_snapshot do
-    case Repo.read_only_snapshot(&query_snapshot!/0) do
+  defp read_snapshot(include_daily) do
+    case Repo.read_only_snapshot(fn -> query_snapshot!(include_daily) end) do
       {:ok, result} -> result
       {:error, _reason} -> unavailable()
     end
   end
 
-  defp query_snapshot! do
+  defp query_snapshot!(include_daily) do
     %{rows: [[as_of]]} = Repo.query!("SELECT transaction_timestamp()")
 
     quotes = %{
@@ -51,7 +59,7 @@ defmodule FootballMarket.BusinessMetrics do
 
     jobs = %{by_state: grouped_counts(Oban.Job, :state, @job_states)}
 
-    %{
+    snapshot = %{
       basis: "retained_local_records",
       as_of: DateTime.to_iso8601(as_of),
       quotes: section(quotes),
@@ -60,6 +68,58 @@ defmodule FootballMarket.BusinessMetrics do
       ingestion: section(ingestion),
       jobs: section(jobs)
     }
+
+    if include_daily, do: Map.put(snapshot, :daily, daily_activity(as_of)), else: snapshot
+  end
+
+  defp daily_activity(as_of) do
+    today = DateTime.to_date(as_of)
+    first_day = Date.add(today, 1 - @daily_days)
+    first_timestamp = DateTime.new!(first_day, ~T[00:00:00.000000], "Etc/UTC")
+
+    series = [
+      purchases: daily_counts(Purchase, :completed_at, first_timestamp, as_of),
+      sales: daily_counts(Sale, :completed_at, first_timestamp, as_of),
+      performance_quotes:
+        daily_counts(
+          from(q in Quote, where: not is_nil(q.calculation_id)),
+          :inserted_at,
+          first_timestamp,
+          as_of
+        ),
+      completed_jobs:
+        daily_counts(
+          from(j in Oban.Job, where: j.state == "completed"),
+          :completed_at,
+          first_timestamp,
+          as_of
+        ),
+      discarded_jobs:
+        daily_counts(
+          from(j in Oban.Job, where: j.state == "discarded"),
+          :discarded_at,
+          first_timestamp,
+          as_of
+        )
+    ]
+
+    for date <- Date.range(first_day, today) do
+      Map.new(series, fn {key, counts} -> {key, Map.get(counts, date, 0)} end)
+      |> Map.put(:date, date)
+    end
+  end
+
+  # Ecto's UTC datetime columns are stored as timestamps without a time zone.
+  defp daily_counts(query, timestamp, first_timestamp, as_of) do
+    query
+    |> where(
+      [row],
+      field(row, ^timestamp) >= ^first_timestamp and field(row, ^timestamp) <= ^as_of
+    )
+    |> group_by([row], fragment("?::date", field(row, ^timestamp)))
+    |> select([row], {type(fragment("?::date", field(row, ^timestamp)), :date), count()})
+    |> Repo.all()
+    |> Map.new()
   end
 
   defp grouped_counts(schema, field_name, states) do

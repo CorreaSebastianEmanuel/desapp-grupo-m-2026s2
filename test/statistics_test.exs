@@ -2,7 +2,7 @@ defmodule FootballMarket.StatisticsTest do
   use FootballMarket.DataCase, async: false
   @moduletag :integration
 
-  alias FootballMarket.Statistics
+  alias FootballMarket.{Catalog, Market, Quotes, Statistics}
 
   test "records immutable matches and performances and computes season summary" do
     fixture = create_catalog_fixture!()
@@ -103,6 +103,25 @@ defmodule FootballMarket.StatisticsTest do
     status = Statistics.Freshness.for_player(fixture.player)
     assert status.scope.player_id == fixture.player.id
     assert status.freshness == "never_checked"
+
+    {:ok, mapping} = Quotes.save_mapping("standard", "v1", Decimal.new("10.00"))
+    Application.put_env(:football_market, :quote_mapping_id, mapping.id)
+
+    assert {:ok, %{performances_added: 0}} =
+             Statistics.import_performances(fixture.season.id, [envelope],
+               provider: "fotmob-public-html",
+               player_id: fixture.player.id
+             )
+
+    assert %{discard: 1} = Oban.drain_queue(queue: :quote_calculation)
+    assert Quotes.first_quote_job_state(fixture.player.id, fixture.season.id) == "discarded"
+
+    for _ <- 1..2 do
+      assert {:ok, %{statistics_status: %{valuation: %{state: "failed"}}}} =
+               Catalog.player_card(fixture.player.id)
+    end
+
+    assert %{success: 0, discard: 0} = Oban.drain_queue(queue: :quote_calculation)
   end
 
   test "sync_player_statistics scrapes FotMob search + profile HTML and imports league matches idempotently" do
@@ -226,6 +245,9 @@ defmodule FootballMarket.StatisticsTest do
     assert summary.tackles == 2
     assert summary.interceptions == 1
 
+    create_admin!()
+    create_active_strategy_and_mapping!(fixture.positions)
+
     assert {:ok, second} =
              FootballMarket.Sync.sync_player_statistics(
                fixture.player.id,
@@ -236,5 +258,14 @@ defmodule FootballMarket.StatisticsTest do
 
     assert second.matches_added == 0
     assert second.performances_added == 0
+
+    assert Quotes.first_quote_job_state(fixture.player.id, fixture.season.id) == "available"
+    assert {:ok, %{calculated: 1}} = Quotes.Closing.run_close()
+    assert {:error, %{kind: :not_initialized}} = Market.get_initial_issuance(fixture.player.id)
+    assert {:ok, %{performance_sequence: 1} = quote} = Quotes.latest(fixture.player.id)
+
+    assert %{success: 1} = Oban.drain_queue(queue: :quote_calculation)
+    assert {:ok, %{quantity: 100}} = Market.get_initial_issuance(fixture.player.id)
+    assert {:ok, ^quote} = Quotes.latest(fixture.player.id)
   end
 end

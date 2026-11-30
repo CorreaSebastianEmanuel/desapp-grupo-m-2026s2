@@ -110,14 +110,10 @@ defmodule FootballMarket.Sync do
       {:ok, profile} ->
         envelopes = build_fotmob_envelopes(player, fotmob_id, profile.matches, opts)
 
-        with {:ok, summary} <-
-               Statistics.import_performances(player.season_id, envelopes,
-                 provider: source_ref,
-                 player_id: player.id
-               ) do
-          maybe_calculate_initial_quote(player, envelopes, summary)
-          {:ok, summary}
-        end
+        Statistics.import_performances(player.season_id, envelopes,
+          provider: source_ref,
+          player_id: player.id
+        )
 
       {:error, :not_found} ->
         Statistics.import_performances(player.season_id, [],
@@ -470,45 +466,6 @@ defmodule FootballMarket.Sync do
         }
       ]
     }
-  end
-
-  defp maybe_calculate_initial_quote(player, [_ | _] = envelopes, summary) do
-    mapping_id = Application.get_env(:football_market, :quote_mapping_id)
-
-    if is_binary(mapping_id) and mapping_id != "" and
-         (summary.performances_added > 0 or Quotes.latest(player.id) == {:error, :quote_not_found}) do
-      kickoffs = Enum.map(envelopes, & &1.match.kickoff_at)
-      latest = Enum.max(kickoffs, DateTime) |> DateTime.truncate(:microsecond)
-      earliest = Enum.min(kickoffs, DateTime) |> DateTime.truncate(:microsecond)
-      week_start = DateTime.add(latest, -7 * 86_400, :second)
-
-      case publish_quote_window(player, week_start, latest, mapping_id) do
-        {:ok, %{quote: nil}} when earliest != latest ->
-          publish_quote_window(player, earliest, latest, mapping_id)
-
-        _ ->
-          :ok
-      end
-    end
-
-    :ok
-  rescue
-    _ -> :ok
-  end
-
-  defp maybe_calculate_initial_quote(_player, _envelopes, _summary), do: :ok
-
-  defp publish_quote_window(player, from_dt, to_dt, mapping_id) do
-    Quotes.calculate_and_publish(
-      %{
-        player_id: player.id,
-        season_id: player.season_id,
-        week_start: from_dt,
-        week_end: to_dt
-      },
-      :active,
-      mapping_id
-    )
   end
 
   # --- Operations snapshots and commands ---

@@ -960,12 +960,17 @@ defmodule FootballMarketWeb.WorkspaceLive do
 
   defp active_statistics_refresh?(socket) do
     connected?(socket) and socket.assigns.destination == "/players" and
-      match?(
-        %{statistics_status: %{refresh: %{state: st}}}
-        when st in ["queued", "executing", "retry_wait", "busy", "cooldown"],
-        socket.assigns.card
-      )
+      card_work_pending?(socket.assigns.card)
   end
+
+  defp card_work_pending?(%{
+         statistics_status: %{refresh: %{state: refresh}, valuation: valuation}
+       }) do
+    refresh in ["queued", "executing", "retry_wait", "busy", "cooldown"] or
+      valuation.state in ["pending", "running"]
+  end
+
+  defp card_work_pending?(_), do: false
 
   defp maybe_put(map, _key, value) when value in [nil, ""], do: map
   defp maybe_put(map, key, value), do: Map.put(map, key, value)

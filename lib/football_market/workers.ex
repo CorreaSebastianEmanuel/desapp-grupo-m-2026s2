@@ -103,6 +103,28 @@ defmodule FootballMarket.Workers.QuoteCalculation do
 
   @impl Oban.Worker
   def perform(%Oban.Job{
+        args: %{"player_id" => player_id, "season_id" => season_id, "initial_only" => true}
+      }) do
+    case FootballMarket.Quotes.publish_first(player_id, season_id) do
+      :ok ->
+        :ok
+
+      {:error, %{reason: :no_active_configuration}} ->
+        {:discard, :no_active_configuration}
+
+      {:error, %{kind: :invalid_designation}} ->
+        {:discard, :invalid_designation}
+
+      {:error, reason}
+      when reason in [:mapping_unavailable, :no_performances, :no_performance_quote] ->
+        {:discard, reason}
+
+      {:error, _reason} ->
+        {:error, :first_quote_unavailable}
+    end
+  end
+
+  def perform(%Oban.Job{
         args: %{
           "player_id" => player_id,
           "season_id" => season_id,

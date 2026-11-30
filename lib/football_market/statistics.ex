@@ -193,7 +193,7 @@ defmodule FootballMarket.Statistics do
   import Ecto.Query
 
   alias FootballMarket.Catalog.{Player, Position, Season, Team}
-  alias FootballMarket.Repo
+  alias FootballMarket.{Quotes, Repo}
   alias FootballMarket.Statistics.{Enrichment, Match, Performance, ScopeCheck}
 
   @metrics ~w(
@@ -252,12 +252,25 @@ defmodule FootballMarket.Statistics do
 
       upsert_scope_check!(season, provider, player_id, now)
 
+      for id <- accepted_player_ids(envelopes) do
+        case Quotes.enqueue_first(id, season.id) do
+          {:ok, _} -> :ok
+          {:error, _} -> Repo.rollback(:unavailable)
+        end
+      end
+
       %{
         matches_added: result.matches_added,
         performances_added: result.performances_added,
         changed_player_ids: Enum.uniq(result.player_ids)
       }
     end)
+  end
+
+  defp accepted_player_ids(envelopes) do
+    for envelope <- envelopes, performance <- envelope.performances, uniq: true do
+      performance.player_id
+    end
   end
 
   defp import_envelope!(season, env, acc) do
@@ -653,7 +666,7 @@ defmodule FootballMarket.Statistics.Freshness do
 
   import Ecto.Query
 
-  alias FootballMarket.{Catalog, Repo}
+  alias FootballMarket.{Catalog, Quotes, Repo}
   alias FootballMarket.Market.Quote
   alias FootballMarket.Statistics.ScopeCheck
   alias FootballMarket.Workers.StatisticsImport
@@ -690,17 +703,18 @@ defmodule FootballMarket.Statistics.Freshness do
     scope_key = {season.league.code, season.start_year, season.end_year}
     base = base_player_status(player, season, ttl)
 
-    case Map.get(sources, scope_key) do
-      nil -> base
-      options -> configured_player_status(player, base, options, ttl)
-    end
+    status =
+      case Map.get(sources, scope_key) do
+        nil -> base
+        options -> configured_player_status(player, base, options, ttl)
+      end
+
+    Map.put(status, :valuation, player_valuation(player))
   rescue
     _ -> unavailable_player_status(player)
   end
 
   defp base_player_status(player, season, ttl) do
-    latest_quote = latest_quote_for(player.id)
-
     %{
       scope: %{
         player_id: player.id,
@@ -716,17 +730,35 @@ defmodule FootballMarket.Statistics.Freshness do
       expires_at: nil,
       ttl_seconds: ttl,
       freshness: "never_checked",
-      refresh: %{state: "unconfigured", run_id: nil, reason: nil, next_attempt_at: nil},
-      valuation: %{
-        state: if(latest_quote, do: "completed", else: "not_requested"),
-        calculation_intent_id: nil,
-        request_states: %{},
-        last_quoted_at: latest_quote && latest_quote.effective_at,
-        current_quote:
-          latest_quote &&
-            latest_quote.unit_price |> Decimal.round(2) |> Decimal.to_string(:normal)
-      }
+      refresh: %{state: "unconfigured", run_id: nil, reason: nil, next_attempt_at: nil}
     }
+  end
+
+  defp player_valuation(player) do
+    latest_quote = latest_quote_for(player.id)
+
+    %{
+      state: valuation_state(player, latest_quote),
+      calculation_intent_id: nil,
+      request_states: %{},
+      last_quoted_at: latest_quote && latest_quote.effective_at,
+      current_quote:
+        latest_quote && latest_quote.unit_price |> Decimal.round(2) |> Decimal.to_string(:normal)
+    }
+  end
+
+  defp valuation_state(_player, %{performance_sequence: sequence})
+       when sequence > 0 and is_integer(sequence),
+       do: "completed"
+
+  defp valuation_state(player, _latest_quote) do
+    case Quotes.first_quote_job_state(player.id, player.season_id) do
+      state when state in ["available", "scheduled", "retryable"] -> "pending"
+      "executing" -> "running"
+      "completed" -> "completed"
+      state when state in ["discarded", "cancelled", "suspended"] -> "failed"
+      nil -> "not_requested"
+    end
   end
 
   defp configured_player_status(player, base, options, ttl) do
@@ -838,8 +870,14 @@ defmodule FootballMarket.Statistics.Freshness do
 
     case Oban.insert(oban_name, StatisticsImport.new(args, priority: priority)) do
       {:ok, job} ->
-        state = if job.state == "executing", do: "executing", else: "queued"
-        %{state: state, run_id: to_string(job.id), reason: nil, next_attempt_at: nil}
+        {state, next_attempt_at} =
+          case job.state do
+            "executing" -> {"executing", nil}
+            "retryable" -> {"retry_wait", job.scheduled_at}
+            _ -> {"queued", nil}
+          end
+
+        %{state: state, run_id: to_string(job.id), reason: nil, next_attempt_at: next_attempt_at}
 
       _ ->
         %{
@@ -855,8 +893,12 @@ defmodule FootballMarket.Statistics.Freshness do
     Repo.one(
       from q in Quote,
         where: q.player_id == ^player_id,
-        order_by: [desc: q.effective_at],
-        select: %{unit_price: q.unit_price, effective_at: q.effective_at},
+        order_by: [desc_nulls_last: q.performance_sequence, desc: q.effective_at],
+        select: %{
+          unit_price: q.unit_price,
+          effective_at: q.effective_at,
+          performance_sequence: q.performance_sequence
+        },
         limit: 1
     )
   end

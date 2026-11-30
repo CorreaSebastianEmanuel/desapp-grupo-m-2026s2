@@ -5,6 +5,7 @@ defmodule FootballMarketWeb.WorkspaceComponents do
   attr :name, :string, required: true
   attr :src, :string, default: nil
   attr :class, :string, default: ""
+  attr :loading, :string, default: "lazy", values: ["lazy", "eager"]
 
   def avatar(assigns) do
     ~H"""
@@ -14,7 +15,7 @@ defmodule FootballMarketWeb.WorkspaceComponents do
         :if={@src}
         src={@src}
         alt=""
-        loading="lazy"
+        loading={@loading}
         decoding="async"
         referrerpolicy="no-referrer"
         width="128"
@@ -232,17 +233,34 @@ defmodule FootballMarketWeb.WorkspaceComponents do
   attr :trade_record, :any, default: nil
 
   def player_card(assigns) do
+    assigns = assign(assigns, :loading_stage, player_loading_stage(assigns.card, assigns.quote))
+
     ~H"""
     <p :if={@error} role="alert">{@error}</p>
     <article :if={@card} id="player-card">
-      <header class="player-hero">
-        <div class="player-hero-identity">
+      <header class={["player-hero", @loading_stage && "player-hero-preparing"]}>
+        <div class={["player-hero-portrait", @loading_stage && "player-preparation-radar"]}>
+          <span
+            :if={@loading_stage}
+            class="player-preparation-sweep"
+            aria-hidden="true"
+          ></span>
+          <span
+            :if={@loading_stage}
+            class="player-preparation-orbit"
+            aria-hidden="true"
+          >
+            <span></span><span></span>
+          </span>
           <.avatar
             id={"hero-#{@card.player.id}"}
             name={@card.player.display_name}
             src={@profile && @profile.photo}
             class="hero-avatar"
+            loading="eager"
           />
+        </div>
+        <div class="player-hero-identity">
           <div>
             <p class="eyebrow">PERFIL DEL JUGADOR</p><h1>{@card.player.display_name}</h1>
             <p class="player-subtitle">
@@ -255,7 +273,7 @@ defmodule FootballMarketWeb.WorkspaceComponents do
             />
           </div>
         </div>
-        <div class="hero-market-value">
+        <div :if={!@loading_stage} class="hero-market-value">
           <p class="eyebrow">
             {if performance_quote?(@quote),
               do: "COTIZACIÓN ACTUAL POR TOKEN",
@@ -277,8 +295,14 @@ defmodule FootballMarketWeb.WorkspaceComponents do
           </p>
           <span class="season-pill">Temporada {@card.player.team.season.start_year}–{@card.player.team.season.end_year}</span>
         </div>
+        <.player_loading
+          :if={@loading_stage}
+          stage={@loading_stage}
+          background={Map.get(@card, :statistics_wait_expired, false)}
+          name={@card.player.display_name}
+        />
       </header>
-      <div class="player-detail-grid">
+      <div :if={@loading_stage != :statistics} class="player-detail-grid">
         <div class="player-analysis">
           <section :if={is_map(@quote_window)} id="quote-window" class="surface-panel">
             <h2>Partidos de la cotización actual</h2>
@@ -347,9 +371,19 @@ defmodule FootballMarketWeb.WorkspaceComponents do
                 :for={metric <- [:minutes_played | FootballMarket.Statistics.metrics()]}
                 data-metric={metric}
               >
+                <% value = Map.get(@card.statistics, metric) %>
                 <dt>{metric_name(metric)}</dt>
-                <dd>{Map.get(@card.statistics, metric) || "Desconocido"}</dd>
-                <small>{metric_coverage_label(@card.statistics.metric_coverage[metric])}</small>
+                <dd>
+                  <%= if is_nil(value) do %>
+                    <span class="player-statistic-missing" aria-hidden="true">—</span>
+                    <small class="player-statistic-coverage">Sin dato</small>
+                  <% else %>
+                    {value}
+                    <small class="player-statistic-coverage">
+                      {metric_coverage_label(@card.statistics.metric_coverage[metric])}
+                    </small>
+                  <% end %>
+                </dd>
               </div>
             </dl>
             <p
@@ -360,23 +394,7 @@ defmodule FootballMarketWeb.WorkspaceComponents do
               Partidos registrados para esta temporada; la cobertura puede ser parcial.
             </p>
             <p
-              :if={@card.statistics.recorded_match_count == 0 and preparing_statistics?(@card)}
-              id="player-statistics-preparing"
-              class="empty-inline"
-              role="status"
-            >
-              <.icon name="hero-clock" class="section-icon" />{if Map.get(
-                                                                    @card,
-                                                                    :statistics_wait_expired,
-                                                                    false
-                                                                  ),
-                                                                  do:
-                                                                    "La preparación sigue en segundo plano. Las estadísticas aparecerán cuando estén verificadas.",
-                                                                  else:
-                                                                    "Preparando estadísticas verificadas…"}
-            </p>
-            <p
-              :if={@card.statistics.recorded_match_count == 0 and not preparing_statistics?(@card)}
+              :if={@card.statistics.recorded_match_count == 0}
               id="player-statistics-unavailable"
               class="empty-inline"
             >
@@ -419,6 +437,10 @@ defmodule FootballMarketWeb.WorkspaceComponents do
             <p :if={@quote_history == [] && !@quote_history_unavailable} id="quote-history-empty">
               No hay cotizaciones registradas.
             </p>
+            <details :if={@quote} id="quote-provenance">
+              <summary>Procedencia de la cotización actual</summary>
+              <.quote_details quote={@quote} />
+            </details>
             <details :if={@quote_history != []}>
               <summary>Ver {length(@quote_history)} cotizaciones</summary>
               <ol>
@@ -430,33 +452,6 @@ defmodule FootballMarketWeb.WorkspaceComponents do
                   </details>
                 </li>
               </ol>
-            </details>
-          </section>
-          <section class="surface-panel player-data-notes">
-            <h2>Acerca de estos datos</h2>
-            <details :if={@quote} id="quote-provenance">
-              <summary>Procedencia de la cotización</summary><.quote_details quote={@quote} />
-            </details>
-            <details id="player-freshness">
-              <summary>Frescura y estado de valuación</summary>
-              <p>
-                Temporada {@card.player.team.season.start_year}–{@card.player.team.season.end_year} · {coverage_name(
-                  @card.statistics.coverage
-                )}
-              </p>
-              <p :if={@card.statistics_status}>{scraping_status(@card.statistics_status.refresh)}</p>
-              <p :if={@card.statistics_status} id="player-valuation-status">
-                {valuation_status(@card.statistics_status.valuation, @quote)}
-              </p>
-              <p :if={performance_quote?(@quote)}>
-                Última cotización de rendimiento publicada: {timestamp(@quote.effective_at)}.
-              </p>
-              <p :if={@quote && !performance_quote?(@quote)}>
-                El valor mostrado corresponde a la emisión inicial; todavía no hay una valuación de rendimiento publicada.
-              </p>
-              <p>
-                La primera cotización se prepara en segundo plano con estadísticas verificadas y una estrategia seleccionada. Las siguientes se recalculan en el cierre del mercado.
-              </p>
             </details>
           </section>
         </div>
@@ -506,12 +501,20 @@ defmodule FootballMarketWeb.WorkspaceComponents do
             Esta cuenta emitió los tokens iniciales. Otros usuarios pueden comprarlos de su inventario; esta cuenta no puede operar sus propios tokens.
           </p>
           <p
-            :if={@quote && !performance_quote?(@quote)}
+            :if={
+              !@loading_stage &&
+                ((@quote && !performance_quote?(@quote)) ||
+                   (@card.statistics.recorded_match_count > 0 && !@quote &&
+                      !@quote_recalculation_pending))
+            }
             id="player-performance-quote-unavailable"
             class="statistics-notice"
             role="status"
           >
-            No hay una cotización de rendimiento disponible. No se pueden comprar tokens hasta que se publique una cotización positiva.
+            {if @card.statistics.recorded_match_count > 0,
+              do:
+                "Ya tenemos sus estadísticas, pero aún no se pudo generar una cotización de rendimiento.",
+              else: "No hay una cotización de rendimiento disponible."} No se pueden comprar tokens hasta que se publique una cotización positiva.
           </p>
           <p
             :if={@initial_recipient_unavailable}
@@ -645,10 +648,68 @@ defmodule FootballMarketWeb.WorkspaceComponents do
   defp scraping_status(%{state: "cooldown"}), do: "La actualización se reintentará más tarde."
   defp scraping_status(_), do: "Estado de actualización de estadísticas no disponible."
 
-  defp preparing_statistics?(%{statistics_status: %{refresh: %{state: state}}}),
-    do: state in ["queued", "executing", "retry_wait", "busy", "cooldown"]
+  defp player_loading_stage(
+         %{
+           statistics: %{recorded_match_count: 0},
+           statistics_status: %{refresh: %{state: state}}
+         },
+         _quote
+       )
+       when state in ["queued", "executing", "retry_wait", "busy", "cooldown"],
+       do: :statistics
 
-  defp preparing_statistics?(_), do: false
+  defp player_loading_stage(%{statistics_status: %{valuation: %{state: state}}}, quote)
+       when state in ["pending", "running"] do
+    if !performance_quote?(quote), do: :quote
+  end
+
+  defp player_loading_stage(_, _), do: nil
+
+  attr :stage, :atom, required: true
+  attr :background, :boolean, required: true
+  attr :name, :string, required: true
+
+  defp player_loading(assigns) do
+    ~H"""
+    <section
+      id="player-preparation"
+      class="player-preparation"
+      aria-label="Preparación de la ficha"
+    >
+      <div class="player-preparation-content">
+        <div id="player-preparation-announcement" role="status">
+          <h2 id={
+            if @stage == :statistics,
+              do: "player-statistics-preparing",
+              else: "player-quote-preparing"
+          }>
+            {if @stage == :statistics,
+              do: "Buscando los datos de #{@name}",
+              else: "Calculando su primera cotización"}
+          </h2>
+          <p :if={!@background && @stage == :statistics}>
+            Estamos buscando y verificando sus partidos. La ficha se actualizará sola cuando tengamos resultados.
+          </p>
+          <p :if={!@background && @stage == :quote}>
+            Ya tenemos sus estadísticas. Si el cálculo da un precio válido, vas a poder operar desde esta ficha.
+          </p>
+          <p :if={@background}>
+            La preparación sigue en segundo plano. Podés seguir explorando y volver a esta ficha cuando quieras.
+          </p>
+        </div>
+        <div class="player-preparation-progress" aria-hidden="true">
+          <span class="player-preparation-scan"></span>
+        </div>
+        <ol class="player-preparation-steps">
+          <li aria-current={if @stage == :statistics, do: "step"}>
+            {if @stage == :quote, do: "Estadísticas verificadas", else: "Verificar estadísticas"}
+          </li>
+          <li aria-current={if @stage == :quote, do: "step"}>Calcular primera cotización</li>
+        </ol>
+      </div>
+    </section>
+    """
+  end
 
   defp empty_statistics_message(%{statistics_status: %{freshness: "fresh"}}),
     do: "Sin participaciones verificadas en este período"
@@ -856,24 +917,6 @@ defmodule FootballMarketWeb.WorkspaceComponents do
 
   defp quote_source(%{rule_id: "initial_issuance"}), do: "Emisión inicial del mercado"
   defp quote_source(_), do: "Rendimiento deportivo registrado"
-
-  defp valuation_status(%{state: "pending"}, quote) do
-    if performance_quote?(quote),
-      do: "Valuación pendiente para el próximo cierre.",
-      else:
-        "Primera cotización en preparación; requiere estadísticas verificadas, estrategia y conversión configuradas."
-  end
-
-  defp valuation_status(%{state: "running"}, _quote), do: "Valuación en curso."
-  defp valuation_status(%{state: "completed"}, _quote), do: "Valuación completada."
-  defp valuation_status(%{state: "failed"}, _quote), do: "La valuación requiere revisión."
-
-  defp valuation_status(%{state: "not_requested"}, _quote),
-    do: "No hay una nueva valuación solicitada."
-
-  defp valuation_status(_, _quote), do: "Estado de valuación no disponible."
-  defp coverage_name("unavailable"), do: "Sin estadísticas registradas"
-  defp coverage_name(_), do: "Estadísticas registradas; la cobertura puede ser parcial"
 
   def position_name("GK"), do: "Arquero"
   def position_name("DEF"), do: "Defensor"

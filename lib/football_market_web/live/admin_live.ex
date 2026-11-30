@@ -396,7 +396,7 @@ defmodule FootballMarketWeb.BusinessMetricsLive do
   defp schedule_refresh, do: Process.send_after(self(), :refresh_metrics, @refresh_interval_ms)
 
   defp refresh(socket) do
-    case BusinessMetrics.snapshot(Session.domain_actor(socket.assigns.actor)) do
+    case BusinessMetrics.dashboard_snapshot(Session.domain_actor(socket.assigns.actor)) do
       {:ok, %{as_of: as_of} = metrics} when is_binary(as_of) ->
         assign(socket, metrics: metrics, stale: false, unavailable: false)
 
@@ -409,69 +409,233 @@ defmodule FootballMarketWeb.BusinessMetricsLive do
     end
   end
 
-  defp label(key) do
-    %{
-      quotes: "Cotizaciones",
-      conditional_orders: "Órdenes de compra",
-      portfolio_activity: "Actividad del portfolio",
-      ingestion: "Importaciones",
-      jobs: "Trabajos"
-    }[key]
+  @request_states [
+    {"successful", "Exitosas"},
+    {"pending", "Pendientes"},
+    {"running", "En curso"},
+    {"retrying", "Reintentando"},
+    {"no_quote", "Sin cotización"},
+    {"validation_failed", "Con datos inválidos"},
+    {"unsupported_strategy", "Estrategia no disponible"},
+    {"unreproducible", "No reproducibles"},
+    {"exhausted", "Agotadas"}
+  ]
+  @order_states [
+    {"pending", "Pendientes"},
+    {"executed", "Ejecutadas"},
+    {"cancelled", "Canceladas"},
+    {"expired", "Vencidas"},
+    {"rejected", "Rechazadas"}
+  ]
+  @job_states [
+    {"available", "Disponibles"},
+    {"scheduled", "Programados"},
+    {"executing", "En ejecución"},
+    {"retryable", "Reintentables"},
+    {"completed", "Completados"},
+    {"discarded", "Descartados"},
+    {"cancelled", "Cancelados"},
+    {"suspended", "Suspendidos"}
+  ]
+
+  defp cutoff(as_of) do
+    case DateTime.from_iso8601(as_of) do
+      {:ok, timestamp, _offset} -> Calendar.strftime(timestamp, "%d/%m/%Y · %H:%M:%S UTC")
+      _ -> as_of
+    end
   end
 
-  defp status("available"), do: "Con datos"
-  defp status("empty"), do: "Sin actividad registrada"
-  defp status(_), do: "No disponible"
-
-  defp metric_label(key) do
-    %{
-      "performance_quotes" => "Cotizaciones de rendimiento",
-      "requests_by_state" => "Solicitudes de cálculo",
-      "by_status" => "Órdenes por estado",
-      "purchases" => "Compras",
-      "sales" => "Ventas",
-      "count" => "Operaciones",
-      "token_quantity" => "Tokens transferidos",
-      "accepted_scopes" => "Ámbitos importados",
-      "performance_records" => "Rendimientos importados",
-      "by_state" => "Trabajos por estado",
-      "pending" => "Pendientes",
-      "executed" => "Ejecutadas",
-      "cancelled" => "Canceladas",
-      "expired" => "Vencidas",
-      "rejected" => "Rechazadas",
-      "successful" => "Exitosas",
-      "retrying" => "Reintentando",
-      "running" => "En curso",
-      "no_quote" => "Sin cotización",
-      "validation_failed" => "Con datos inválidos",
-      "unsupported_strategy" => "Estrategia no disponible",
-      "unreproducible" => "No reproducibles",
-      "exhausted" => "Agotadas",
-      "suspended" => "Suspendidos",
-      "available" => "Disponibles",
-      "scheduled" => "Programados",
-      "executing" => "En ejecución",
-      "retryable" => "Reintentables",
-      "completed" => "Completados",
-      "discarded" => "Descartados"
-    }[to_string(key)] || to_string(key)
+  defp state_rows(counts, labels) do
+    for {state, label} <- labels, do: {label, Map.fetch!(counts, state)}
   end
 
-  defp display_value(value) when is_map(value) do
-    assigns = %{value: value}
+  defp trade_rows(counts, metric) do
+    [
+      {"Compras", Map.fetch!(counts.purchases, metric)},
+      {"Ventas", Map.fetch!(counts.sales, metric)}
+    ]
+  end
 
+  attr :daily, :list, required: true
+
+  defp daily_dashboard(assigns) do
     ~H"""
-    <dl>
-      <div :for={{key, nested} <- @value}>
-        <dt>{metric_label(key)}</dt>
-        <dd>{display_value(nested)}</dd>
+    <section id="metrics-daily" aria-labelledby="metrics-daily-heading">
+      <header class="business-metrics-daily-header">
+        <h2 id="metrics-daily-heading">Evolución diaria</h2>
+        <p>Últimos 7 días en UTC. El día de hoy sigue en curso.</p>
+      </header>
+      <div class="business-metrics-daily-grid">
+        <.daily_chart
+          id="metrics-daily-trades"
+          title="Operaciones completadas"
+          daily={@daily}
+          series={[purchases: "Compras", sales: "Ventas"]}
+        />
+        <.daily_chart
+          id="metrics-daily-quotes"
+          title="Cotizaciones publicadas"
+          description="Cotizaciones de rendimiento generadas cada día."
+          daily={@daily}
+          series={[performance_quotes: "Cotizaciones de rendimiento"]}
+        />
+        <.daily_chart
+          id="metrics-daily-jobs"
+          title="Trabajos en segundo plano"
+          description="Resultados de ejecución según los registros retenidos."
+          daily={@daily}
+          series={[completed_jobs: "Completados", discarded_jobs: "Descartados"]}
+        />
       </div>
-    </dl>
+    </section>
     """
   end
 
-  defp display_value(value), do: to_string(value)
+  attr :id, :string, required: true
+  attr :title, :string, required: true
+  attr :description, :string, default: nil
+  attr :daily, :list, required: true
+  attr :series, :list, required: true
+
+  defp daily_chart(assigns) do
+    maximum =
+      for day <- assigns.daily, {key, _label} <- assigns.series, reduce: 1 do
+        maximum -> max(maximum, Map.fetch!(day, key))
+      end
+
+    assigns = assign(assigns, maximum: maximum, today: List.last(assigns.daily).date)
+
+    ~H"""
+    <article id={@id} class="strategy-card" aria-labelledby={@id <> "-heading"}>
+      <h3 id={@id <> "-heading"}>{@title}</h3>
+      <ul class="business-metrics-daily-legend">
+        <li :for={{key, label} <- @series} data-series={key}>{label}</li>
+      </ul>
+      <ol class="business-metrics-days">
+        <li :for={day <- @daily}>
+          <time
+            datetime={Date.to_iso8601(day.date)}
+            class={["business-metrics-day", day.date == @today && "business-metrics-today"]}
+          >
+            {if day.date == @today, do: "Hoy", else: Calendar.strftime(day.date, "%d/%m")}
+          </time>
+          <div class="business-metrics-daily-values">
+            <div :for={{key, label} <- @series} data-series={key}>
+              <span class="sr-only">{label}:</span>
+              <span class="business-metrics-daily-value">{Map.fetch!(day, key)}</span>
+              <span
+                class="business-metrics-daily-fill"
+                style={"height: #{Map.fetch!(day, key) / @maximum * 100}%"}
+                aria-hidden="true"
+              ></span>
+            </div>
+          </div>
+        </li>
+      </ol>
+      <p :if={@description} class="business-metrics-daily-note">{@description}</p>
+    </article>
+    """
+  end
+
+  attr :metrics, :map, required: true
+
+  defp dashboard(assigns) do
+    assigns =
+      assign(assigns,
+        order_states: @order_states,
+        request_states: @request_states,
+        job_states: @job_states
+      )
+
+    ~H"""
+    <% trades = @metrics.portfolio_activity.counts %>
+    <dl class="business-metrics-summary">
+      <div :for={
+        {label, value, icon} <- [
+          {"Cotizaciones de rendimiento", @metrics.quotes.counts.performance_quotes,
+           "hero-chart-bar"},
+          {"Operaciones del portfolio", trades.purchases.count + trades.sales.count,
+           "hero-arrows-right-left"},
+          {"Ámbitos importados", @metrics.ingestion.counts.accepted_scopes, "hero-globe-alt"},
+          {"Registros de rendimiento", @metrics.ingestion.counts.performance_records,
+           "hero-circle-stack"}
+        ]
+      }>
+        <dt><.icon name={icon} class="business-metric-icon" />{label}</dt>
+        <dd>{value}</dd>
+      </div>
+    </dl>
+
+    <div class="business-metrics-grid">
+      <section class="strategy-card" aria-labelledby="metrics-orders-heading">
+        <h2 id="metrics-orders-heading">Órdenes de compra</h2>
+        <.bar_chart
+          id="metrics-order-states"
+          rows={state_rows(@metrics.conditional_orders.counts.by_status, @order_states)}
+        />
+      </section>
+
+      <section class="strategy-card" aria-labelledby="metrics-trades-heading">
+        <h2 id="metrics-trades-heading">Actividad del portfolio</h2>
+        <%= if @metrics.portfolio_activity.status == "empty" do %>
+          <.empty_chart />
+        <% else %>
+          <h3>Operaciones</h3>
+          <.bar_chart id="metrics-trade-counts" rows={trade_rows(trades, :count)} />
+          <h3>Tokens transferidos</h3>
+          <.bar_chart id="metrics-trade-tokens" rows={trade_rows(trades, :token_quantity)} />
+        <% end %>
+      </section>
+
+      <section class="strategy-card" aria-labelledby="metrics-quotes-heading">
+        <h2 id="metrics-quotes-heading">Solicitudes de cálculo</h2>
+        <.bar_chart
+          id="metrics-quote-states"
+          rows={state_rows(@metrics.quotes.counts.requests_by_state, @request_states)}
+        />
+      </section>
+
+      <section class="strategy-card" aria-labelledby="metrics-jobs-heading">
+        <h2 id="metrics-jobs-heading">Trabajos en segundo plano</h2>
+        <.bar_chart
+          id="metrics-job-states"
+          rows={state_rows(@metrics.jobs.counts.by_state, @job_states)}
+        />
+      </section>
+    </div>
+    """
+  end
+
+  attr :id, :string, required: true
+  attr :rows, :list, required: true
+
+  defp bar_chart(assigns) do
+    assigns = assign(assigns, :maximum, assigns.rows |> Enum.map(&elem(&1, 1)) |> Enum.max())
+
+    ~H"""
+    <%= if @maximum > 0 do %>
+      <dl id={@id} class="business-metrics-bars">
+        <div :for={{label, count} <- @rows}>
+          <dt>{label}</dt>
+          <dd>
+            {count}
+            <span class="business-metrics-track" aria-hidden="true">
+              <span style={"width: #{count / @maximum * 100}%"}></span>
+            </span>
+          </dd>
+        </div>
+      </dl>
+    <% else %>
+      <.empty_chart />
+    <% end %>
+    """
+  end
+
+  defp empty_chart(assigns) do
+    ~H"""
+    <p class="business-metrics-empty">Sin actividad registrada</p>
+    """
+  end
 
   @impl true
   def render(assigns) do
@@ -488,29 +652,21 @@ defmodule FootballMarketWeb.BusinessMetricsLive do
           <div>
             <p class="eyebrow">ESPACIO DE TRABAJO / ADMINISTRACIÓN</p>
             <h1 id="business-metrics-heading">Métricas del negocio</h1>
-            <p class="section-description">
-              Actividad agregada de cotizaciones, órdenes, portfolio, importaciones y trabajos.
-            </p>
           </div>
         </header>
-        <p :if={@unavailable} role="alert" id="business-metrics-unavailable">
+        <p :if={@unavailable} class="strategy-notice" role="alert" id="business-metrics-unavailable">
           Las métricas no están disponibles ahora. Volvé a intentar más tarde.
         </p>
-        <p :if={@stale} role="status" id="business-metrics-stale">
+        <p :if={@stale} class="strategy-notice" role="status" id="business-metrics-stale">
           No se pudo actualizar. Se muestran los últimos datos disponibles.
         </p>
-        <p :if={!@unavailable}>
-          Datos retenidos localmente, corte: {@metrics.as_of || "no disponible"}.
+        <p :if={@metrics} class="business-metrics-cutoff">
+          Datos retenidos localmente, corte:
+          <time datetime={@metrics.as_of}>{cutoff(@metrics.as_of)}</time>
         </p>
-        <div :if={!@unavailable} class="strategy-grid">
-          <article
-            :for={key <- [:quotes, :conditional_orders, :portfolio_activity, :ingestion, :jobs]}
-            class="strategy-card"
-          >
-            <h2>{label(key)}</h2><p>{status(Map.fetch!(@metrics, key).status)}</p>
-            {display_value(Map.fetch!(@metrics, key).counts)}
-          </article>
-        </div>
+        <.daily_dashboard :if={@metrics} daily={@metrics.daily} />
+        <h2 :if={@metrics} id="metrics-total-heading">Totales registrados</h2>
+        <.dashboard :if={@metrics} metrics={@metrics} />
       </section>
     </.shell>
     """

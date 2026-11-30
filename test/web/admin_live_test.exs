@@ -96,6 +96,8 @@ defmodule FootballMarketWeb.AdminLiveTest do
     investor = create_user!()
 
     Repo.insert!(%Oban.Job{state: "available", queue: "default", worker: "DashboardProbe"})
+    Repo.insert!(%Oban.Job{state: "available", queue: "default", worker: "DashboardProbe"})
+    Repo.insert!(%Oban.Job{state: "completed", queue: "default", worker: "DashboardProbe"})
 
     anonymous = build_conn() |> get("/administration/business-metrics")
 
@@ -107,19 +109,27 @@ defmodule FootballMarketWeb.AdminLiveTest do
 
     assert forbidden.status == 403
 
-    {:ok, _view, html} =
+    {:ok, view, html} =
       build_conn() |> with_browser_session(admin) |> live("/administration/business-metrics")
 
     assert html =~ "Métricas del negocio"
     assert html =~ "Cotizaciones"
     assert html =~ "Órdenes de compra"
     assert html =~ "Actividad del portfolio"
-    assert html =~ "Importaciones"
+    assert html =~ "Ámbitos importados"
     assert html =~ "Trabajos"
     assert html =~ "Disponibles"
     refute html =~ ">available<"
     assert html =~ "Sin actividad registrada"
     assert html =~ "Datos retenidos localmente, corte:"
+    assert has_element?(view, ".business-metrics-cutoff time[datetime]", "UTC")
+    assert has_element?(view, ".business-metrics-summary dt", "Cotizaciones de rendimiento")
+    assert has_element?(view, "#metrics-daily-heading", "Evolución diaria")
+    assert has_element?(view, "#metrics-daily-trades time[datetime]", "Hoy")
+    assert has_element?(view, "#metrics-daily-jobs [data-series=discarded_jobs]", "Descartados")
+    assert has_element?(view, "#metrics-job-states dd", "2")
+    assert has_element?(view, "#metrics-job-states [aria-hidden=true] span[style='width: 50.0%']")
+    refute has_element?(view, "#metrics-order-states")
   end
 
   test "business metrics retains a stale snapshot during failure and refreshes after recovery" do
@@ -136,13 +146,14 @@ defmodule FootballMarketWeb.AdminLiveTest do
         build_conn() |> with_browser_session(admin) |> live("/administration/business-metrics")
 
       assert unavailable_html =~ "business-metrics-unavailable"
-      refute unavailable_html =~ "class=\"strategy-card\""
+      refute unavailable_html =~ "business-metrics-summary"
 
       send(view.pid, :refresh_metrics)
       stale_html = render(view)
       assert stale_html =~ "business-metrics-stale"
       assert stale_html =~ "Se muestran los últimos datos disponibles"
       assert stale_html =~ "Cotizaciones"
+      assert has_element?(view, "#metrics-daily")
 
       Repo.query!("ALTER TABLE metrics_test_hidden_jobs RENAME TO oban_jobs")
       send(view.pid, :refresh_metrics)

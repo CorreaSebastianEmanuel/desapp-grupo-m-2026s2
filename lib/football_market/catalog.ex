@@ -351,12 +351,13 @@ defmodule FootballMarket.Catalog do
 
   def player_card(id) do
     with {:ok, player} <- get_player_detail(id),
+         status = FootballMarket.Statistics.Freshness.for_player(player),
          {:ok, statistics} <- FootballMarket.Statistics.recorded_summary(player) do
       {:ok,
        %{
          player: player,
          statistics: statistics,
-         statistics_status: FootballMarket.Statistics.Freshness.for_player(player)
+         statistics_status: status
        }}
     end
   end

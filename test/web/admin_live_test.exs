@@ -2,7 +2,7 @@ defmodule FootballMarketWeb.AdminLiveTest do
   use FootballMarketWeb.ConnCase, async: false
   @moduletag :integration
 
-  alias FootballMarket.Repo
+  alias FootballMarket.{Catalog, Repo}
   alias FootballMarket.Workers.{CatalogSync, QuoteClose}
 
   test "restricts /administration to administrators and allows switching valuation strategies" do
@@ -158,9 +158,8 @@ defmodule FootballMarketWeb.AdminLiveTest do
     admin = create_admin!()
     investor = create_user!()
 
-    Repo.insert!(%Oban.Job{state: "available", queue: "default", worker: "DashboardProbe"})
-    Repo.insert!(%Oban.Job{state: "available", queue: "default", worker: "DashboardProbe"})
-    Repo.insert!(%Oban.Job{state: "completed", queue: "default", worker: "DashboardProbe"})
+    %{league: premier} = create_catalog_fixture!()
+    {:ok, bundesliga} = Catalog.create_league(%{code: "BL1", name: "Bundesliga"})
 
     anonymous = build_conn() |> get("/administration/business-metrics")
 
@@ -180,19 +179,35 @@ defmodule FootballMarketWeb.AdminLiveTest do
     assert html =~ "Órdenes de compra"
     assert html =~ "Actividad del portfolio"
     assert html =~ "Ámbitos importados"
-    assert html =~ "Trabajos"
-    assert html =~ "Disponibles"
-    refute html =~ ">available<"
+    assert html =~ "Ligas más buscadas"
+    refute html =~ "Trabajos en segundo plano"
     assert html =~ "Sin actividad registrada"
     assert html =~ "Datos retenidos localmente, corte:"
     assert has_element?(view, ".business-metrics-cutoff time[datetime]", "UTC")
     assert has_element?(view, ".business-metrics-summary dt", "Cotizaciones de rendimiento")
     assert has_element?(view, "#metrics-daily-heading", "Evolución diaria")
     assert has_element?(view, "#metrics-daily-trades time[datetime]", "Hoy")
-    assert has_element?(view, "#metrics-daily-jobs [data-series=discarded_jobs]", "Descartados")
-    assert has_element?(view, "#metrics-job-states dd", "2")
-    assert has_element?(view, "#metrics-job-states [aria-hidden=true] span[style='width: 50.0%']")
+    refute has_element?(view, "#metrics-league-searches")
     refute has_element?(view, "#metrics-order-states")
+
+    {:ok, players, _html} =
+      build_conn() |> with_browser_session(investor) |> live("/players?league_id=#{premier.id}")
+
+    for league_id <- [premier.id, bundesliga.id, premier.id, "", Ecto.UUID.generate()] do
+      render_submit(players, "search_players", %{"league_id" => league_id})
+    end
+
+    send(view.pid, :refresh_metrics)
+    assert has_element?(view, "#metrics-league-searches > div:first-child dt", "Premier League")
+    assert has_element?(view, "#metrics-league-searches > div:first-child dd", "2")
+    assert has_element?(view, "#metrics-league-searches > div:last-child dt", "Bundesliga")
+    assert has_element?(view, "#metrics-league-searches > div:last-child dd", "1")
+
+    assert has_element?(
+             view,
+             "#metrics-daily-league-searches li:last-child .business-metrics-daily-value",
+             "3"
+           )
   end
 
   test "business metrics retains a stale snapshot during failure and refreshes after recovery" do
@@ -202,7 +217,7 @@ defmodule FootballMarketWeb.AdminLiveTest do
       build_conn() |> with_browser_session(admin) |> live("/administration/business-metrics")
 
     assert initial =~ "Datos retenidos localmente"
-    Repo.query!("ALTER TABLE oban_jobs RENAME TO metrics_test_hidden_jobs")
+    Repo.query!("ALTER TABLE league_search_counts RENAME TO metrics_test_hidden_searches")
 
     try do
       {:ok, _unavailable_view, unavailable_html} =
@@ -218,14 +233,16 @@ defmodule FootballMarketWeb.AdminLiveTest do
       assert stale_html =~ "Cotizaciones"
       assert has_element?(view, "#metrics-daily")
 
-      Repo.query!("ALTER TABLE metrics_test_hidden_jobs RENAME TO oban_jobs")
+      Repo.query!("ALTER TABLE metrics_test_hidden_searches RENAME TO league_search_counts")
       send(view.pid, :refresh_metrics)
       recovered_html = render(view)
       refute recovered_html =~ "business-metrics-stale"
       refute recovered_html =~ "business-metrics-unavailable"
       assert recovered_html =~ "Datos retenidos localmente"
     after
-      Repo.query("ALTER TABLE IF EXISTS metrics_test_hidden_jobs RENAME TO oban_jobs")
+      Repo.query(
+        "ALTER TABLE IF EXISTS metrics_test_hidden_searches RENAME TO league_search_counts"
+      )
     end
   end
 end

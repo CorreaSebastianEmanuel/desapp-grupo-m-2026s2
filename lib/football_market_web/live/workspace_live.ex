@@ -167,7 +167,7 @@ defmodule FootballMarketWeb.WorkspaceLive do
 
   use FootballMarketWeb, :live_view
 
-  alias FootballMarket.{Catalog, Market, Quotes}
+  alias FootballMarket.{BusinessMetrics, Catalog, Market, Quotes}
   alias FootballMarket.Market.{Orders, Portfolio}
   alias FootballMarketWeb.Workspace.{Helpers, Pages}
 
@@ -323,6 +323,7 @@ defmodule FootballMarketWeb.WorkspaceLive do
     search = Map.get(params, "player_search", "")
 
     if is_binary(search) and Enum.all?(Map.values(filters), &is_binary/1) do
+      BusinessMetrics.record_league_search(filters["league_id"])
       query = entered_values(Map.put(filters, "q", String.trim(search)))
 
       {:noreply, push_patch(socket, to: "/players?" <> URI.encode_query(query))}

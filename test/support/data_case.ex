@@ -41,6 +41,7 @@ defmodule FootballMarket.DataCase do
     catalog_source_bindings
     catalog_ingestion_observations
     catalog_ingestion_scopes
+    league_search_counts
     players
     teams
     seasons

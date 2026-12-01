@@ -15,6 +15,7 @@ COMMAND = ["mix", "sobelow", "--private", "--no-config", "--strict",
 LEVELS = ("high_confidence", "medium_confidence", "low_confidence")
 # Exact findings on reviewed source bytes; changes require fresh individual triage.
 # The router already adds Phoenix secure browser headers; CSP needs a separate policy review.
+# The audit-log route uses the existing browser pipeline and does not change its headers.
 # Catalog SQL finding was rechecked after TASK-094 inserted a catalog function above it;
 # identifiers still come only from fixed filter_columns and values remain bound.
 # Statistics fixture reads use a fixed repository path and verify the fixture inventory digest.
@@ -25,7 +26,7 @@ EXCEPTIONS = [
         "file": "lib/football_market_web/router.ex",
         "line": 11,
         "confidence": "high_confidence",
-        "sha256": "5bad3d1c61df98f46c6ac00b34614c2665a5470bdd0d0d3e1f014503153b6bfb"
+        "sha256": "86b4405caa003c3f3569783013457c7f6eff0d7ed10604b80ad60522bd650c3b"
     }
 ]
 

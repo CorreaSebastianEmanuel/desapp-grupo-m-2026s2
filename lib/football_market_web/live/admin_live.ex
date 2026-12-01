@@ -410,7 +410,12 @@ defmodule FootballMarketWeb.AuditLogsLive do
 
   @impl true
   def render(assigns) do
-    assigns = assign(assigns, :visible_entries, visible_entries(assigns.entries, assigns.include_technical))
+    assigns =
+      assign(
+        assigns,
+        :visible_entries,
+        visible_entries(assigns.entries, assigns.include_technical)
+      )
 
     ~H"""
     <.shell
@@ -466,7 +471,9 @@ defmodule FootballMarketWeb.AuditLogsLive do
                     {Calendar.strftime(entry.timestamp, "%d/%m/%Y %H:%M:%S")}
                   </time>
                 </td>
-                <td><code>{if entry.actor_id == "anonymous", do: "Anónimo", else: entry.actor_id}</code></td>
+                <td>
+                  <code>{if entry.actor_id == "anonymous", do: "Anónimo", else: entry.actor_id}</code>
+                </td>
                 <th scope="row">
                   <code>{entry.method} {route_label(entry)}</code>
                   <span :if={entry.event == "http.request.exception"} class="audit-log-detail">
@@ -932,8 +939,7 @@ defmodule FootballMarketWeb.LocalAdminLive do
             target="_blank"
             rel="noopener"
           >
-            Ver tablero de Grafana
-            <.icon name="hero-arrow-top-right-on-square" />
+            Ver tablero de Grafana <.icon name="hero-arrow-top-right-on-square" />
           </a>
         </div>
       </section>

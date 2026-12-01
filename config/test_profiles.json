@@ -912,6 +912,13 @@
       "profile": "unit"
     },
     {
+      "id": "744f34568a80c2e81f7dbf30",
+      "runner": "exunit",
+      "file": "test/business_metrics_test.exs",
+      "case_id": "FootballMarketWeb.BusinessMetricsTest:test daily counts include events by UTC completion date and zero-fill the seven-day window",
+      "profile": "integration"
+    },
+    {
       "id": "7873d468c2ca860646d29bfa",
       "runner": "exunit",
       "file": "test/web/workspace_live_test.exs",
@@ -944,13 +951,6 @@
       "runner": "exunit",
       "file": "test/football_market/ranking_cache_test.exs",
       "case_id": "FootballMarket.Ranking.CacheTest:test reuses cached ranking entries and refreshes after expiry",
-      "profile": "integration"
-    },
-    {
-      "id": "7f7a769a32c808d0ad883ca3",
-      "runner": "exunit",
-      "file": "test/business_metrics_test.exs",
-      "case_id": "FootballMarketWeb.BusinessMetricsTest:test one snapshot excludes trades and jobs committed between its aggregate reads",
       "profile": "integration"
     },
     {
@@ -1157,6 +1157,13 @@
       "profile": "unit"
     },
     {
+      "id": "98d015867ea16f159b3802db",
+      "runner": "exunit",
+      "file": "test/web/workspace_live_test.exs",
+      "case_id": "FootballMarketWeb.WorkspaceLiveTest:test the open player card moves from searching to valuation to a confirmed purchase before close",
+      "profile": "integration"
+    },
+    {
       "id": "9a090563e619e310842f87f5",
       "runner": "exunit",
       "file": "test/ranking_test.exs",
@@ -1281,6 +1288,13 @@
       "file": "test/scripts/sonar_checkpoint_gate_test.py",
       "case_id": "test.scripts.sonar_checkpoint_gate_test.GateTest.test_stale_missing_duplicate_and_malformed_analysis_fail",
       "profile": "unit"
+    },
+    {
+      "id": "a65ea476014effd4fac2f8c5",
+      "runner": "exunit",
+      "file": "test/business_metrics_test.exs",
+      "case_id": "FootballMarketWeb.BusinessMetricsTest:test one dashboard snapshot excludes trades and jobs committed between its aggregate reads",
+      "profile": "integration"
     },
     {
       "id": "a69ac694af746c2abdf8f161",

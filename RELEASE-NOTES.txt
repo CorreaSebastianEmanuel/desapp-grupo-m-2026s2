@@ -31,3 +31,20 @@ KNOWN ISSUES (ej: funcionalidad que saben que están funcionando diferente, alg�
 * Ante indisponibilidad de Redis, `GET /health/ready` informa `dependencies.redis = "degraded"` manteniendo HTTP 200 (`status: "ready"`) y `GET /api/ranking` degrada de forma transparente a lecturas directas sobre PostgreSQL con mayor latencia.
 * La vista de auditoría conserva en memoria hasta 100 eventos HTTP del nodo actual. El historial de la vista se reinicia al reiniciar el nodo.
 * Prometheus y Grafana se levantan mediante el Compose opcional `docs/observability/compose.prometheus.yaml`. El Compose principal incluye PostgreSQL y Redis.
+
+---------------------------------------------------------------------
+TAG ENTREGA-3-1.1
+---------------------------------------------------------------------
+NEW FEATURES
+* La consola de auditoría permite buscar por ruta, actor o ID de solicitud, filtrar por método HTTP y clase de respuesta, y pausar y reanudar la vista en vivo. El panel local muestra el estado de las dependencias y enlaza al tablero de Grafana (#143).
+* El tablero administrativo de métricas muestra las búsquedas con filtro de liga por día y el ranking de ligas más buscadas durante los últimos siete días UTC (#142).
+* El entorno de desarrollo mantiene la telemetría SQL con el registro de consultas desactivado por defecto. La demo puede arrancar con los archivos de frontend ya compilados y Grafana carga los complementos necesarios para el tablero con la configuración predeterminada (#143).
+* Se recuperaron los controles de calidad de CI con ajustes en el inventario de pruebas, la verificación de Sobelow y las comprobaciones de la interfaz administrativa (#141).
+
+NOTES
+* En instalaciones existentes, ejecutar `mix infrastructure.database.migrate` para crear el contador diario de búsquedas por liga.
+* La infraestructura local requiere Docker Compose v2.20.2 o posterior. `docs/OBSERVABILITY.md` documenta el arranque de la demo de Prometheus y Grafana y la configuración del token de métricas.
+
+KNOWN ISSUES
+* El conteo por liga empieza al aplicar la migración y registra las búsquedas enviadas con una liga seleccionada. La ventana del tablero comprende el día actual y los seis anteriores en UTC.
+* La auditoría web muestra hasta 100 eventos recientes del nodo. La vista empieza de nuevo al reiniciar la aplicación.

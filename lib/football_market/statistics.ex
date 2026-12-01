@@ -252,12 +252,7 @@ defmodule FootballMarket.Statistics do
 
       upsert_scope_check!(season, provider, player_id, now)
 
-      for id <- accepted_player_ids(envelopes) do
-        case Quotes.enqueue_first(id, season.id) do
-          {:ok, _} -> :ok
-          {:error, _} -> Repo.rollback(:unavailable)
-        end
-      end
+      Enum.each(accepted_player_ids(envelopes), &enqueue_first_quote!(&1, season.id))
 
       %{
         matches_added: result.matches_added,
@@ -270,6 +265,13 @@ defmodule FootballMarket.Statistics do
   defp accepted_player_ids(envelopes) do
     for envelope <- envelopes, performance <- envelope.performances, uniq: true do
       performance.player_id
+    end
+  end
+
+  defp enqueue_first_quote!(player_id, season_id) do
+    case Quotes.enqueue_first(player_id, season_id) do
+      {:ok, _} -> :ok
+      {:error, _} -> Repo.rollback(:unavailable)
     end
   end
 

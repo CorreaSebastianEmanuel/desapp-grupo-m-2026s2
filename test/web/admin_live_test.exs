@@ -90,11 +90,13 @@ defmodule FootballMarketWeb.AdminLiveTest do
     assert has_element?(view, ~s(#ops-health a[href="/health/live"]), "Aplicación")
     assert has_element?(view, ~s(#ops-health a[href="/health/ready"]), "Disponibilidad")
     assert has_element?(view, ~s(#ops-health a[href="/health/info"]), "football_market")
+
     assert has_element?(
              view,
              ~s(#ops-health a[href="http://localhost:3000/d/football-market/football-market"]),
              "Grafana"
            )
+
     assert has_element?(view, "#ops-health dt", "PostgreSQL")
     assert has_element?(view, "#ops-health dt", "Redis")
     assert has_element?(view, "#ops-health dt", "Oban")
@@ -102,7 +104,11 @@ defmodule FootballMarketWeb.AdminLiveTest do
     previous_check = :sys.get_state(view.pid).socket.assigns.health_checked_at
     refreshed_html = render_click(view, "refresh", %{})
     assert refreshed_html =~ "Última comprobación"
-    assert DateTime.after?(:sys.get_state(view.pid).socket.assigns.health_checked_at, previous_check)
+
+    assert DateTime.after?(
+             :sys.get_state(view.pid).socket.assigns.health_checked_at,
+             previous_check
+           )
 
     assert render_click(view, "run_job", %{"id" => %{"nested" => "value"}}) =~ "Operaciones"
 

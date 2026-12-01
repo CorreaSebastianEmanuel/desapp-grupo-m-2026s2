@@ -86,6 +86,7 @@ defmodule FootballMarketWeb.AdminLiveTest do
     assert html =~ "Operaciones"
     assert has_element?(view, "#ops-health h2", "Salud del sistema")
     assert has_element?(view, "#ops-health [role=status]", "En vivo")
+    assert has_element?(view, "#ops-health .ops-health-signal")
     assert has_element?(view, "#ops-health-checked time[datetime]", "UTC")
     assert has_element?(view, ~s(#ops-health a[href="/health/live"]), "Aplicación")
     assert has_element?(view, ~s(#ops-health a[href="/health/ready"]), "Disponibilidad")
@@ -152,6 +153,28 @@ defmodule FootballMarketWeb.AdminLiveTest do
 
     view |> element(~s(button[phx-click="toggle_technical"])) |> render_click()
     assert has_element?(view, "#audit-log-entries td", static_request_id)
+
+    filters = form(view, "#audit-log-filters")
+    criteria = %{"query" => String.upcase(request_id), "method" => "GET", "status" => "2"}
+    render_change(filters, %{"filters" => criteria})
+    assert has_element?(view, "#audit-log-entries td", request_id)
+    refute has_element?(view, "#audit-log-entries td", static_request_id)
+
+    render_change(filters, %{"filters" => %{criteria | "method" => "POST"}})
+    refute has_element?(view, "#audit-log-entries td", request_id)
+
+    render_change(filters, %{"filters" => %{criteria | "status" => "5"}})
+    assert has_element?(view, ".audit-empty", "Ninguna solicitud coincide")
+
+    render_change(filters, %{"filters" => %{"query" => "", "method" => "", "status" => ""}})
+    pause = element(view, ~s(button[phx-click="toggle_pause"]))
+    assert render_click(pause) =~ "En pausa"
+    paused_request = get(build_conn(), "/health/live")
+    [paused_request_id] = get_resp_header(paused_request, "x-request-id")
+    send(view.pid, :refresh_audit_logs)
+    refute has_element?(view, "#audit-log-entries td", paused_request_id)
+    assert render_click(pause) =~ "En vivo"
+    assert has_element?(view, "#audit-log-entries td", paused_request_id)
   end
 
   test "business metrics dashboard is administrator-only and shows retained aggregates" do

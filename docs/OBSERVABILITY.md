@@ -46,6 +46,8 @@ docker compose -f docs/observability/compose.prometheus.yaml up
 
 Open the [Football Market dashboard](http://localhost:3000/d/football-market/football-market) to see HTTP traffic, HTTP and PostgreSQL latency, BEAM memory, and ranking cache activity. The demo listens on loopback and Grafana opens with read-only access. Prometheus is available at `http://127.0.0.1:9090` for individual queries. Stop both services with `docker compose -f docs/observability/compose.prometheus.yaml down`.
 
+The demo skips the backend plugins for data sources the dashboard does not use. To load Grafana's default set of data-source plugins, start the demo with `GRAFANA_DISABLED_PLUGINS='' docker compose -f docs/observability/compose.prometheus.yaml up`.
+
 ## Advanced business metrics (`GET /api/business-metrics`)
 
 Authenticated administrators can query `GET /api/business-metrics` (documented in `priv/static/openapi.json`) for a consistent `REPEATABLE READ, READ ONLY` snapshot of retained quotes, conditional orders, portfolio trading activity, ingestion records, and Oban job states.

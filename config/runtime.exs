@@ -64,8 +64,22 @@ config :football_market,
        )
 
 if config_env() == :dev do
+  config :football_market, FootballMarket.Repo,
+    log: if(System.get_env("DEV_SQL_LOG") == "1", do: :debug, else: false)
+
+  watchers =
+    if System.get_env("DEV_ASSET_WATCHERS") == "0" do
+      []
+    else
+      [
+        esbuild: {Esbuild, :install_and_run, [:football_market, ~w(--sourcemap=inline --watch)]},
+        tailwind: {Tailwind, :install_and_run, [:football_market, ~w(--watch)]}
+      ]
+    end
+
   # Reload browser tabs when matching files change.
   config :football_market, FootballMarketWeb.Endpoint,
+    watchers: watchers,
     live_reload: [
       web_console_logger: true,
       patterns: [

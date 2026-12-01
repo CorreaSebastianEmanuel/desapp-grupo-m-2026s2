@@ -374,6 +374,13 @@ defmodule FootballMarketWeb.AuditLogsLive do
   alias FootballMarketWeb.Workspace.Helpers, as: Session
 
   @refresh_interval_ms 1_000
+  @methods ~w(GET POST PUT PATCH DELETE HEAD OPTIONS)
+  @statuses [
+    {"2", "2xx · Éxitos"},
+    {"3", "3xx · Redirecciones"},
+    {"4", "4xx · Errores de cliente"},
+    {"5", "5xx · Errores de servidor"}
+  ]
 
   @impl true
   def mount(_, _, socket) do
@@ -382,27 +389,72 @@ defmodule FootballMarketWeb.AuditLogsLive do
     {:ok,
      socket
      |> Session.reload_credit_balance()
-     |> assign(entries: HTTPAudit.recent(), include_technical: false)}
+     |> assign(
+       entries: HTTPAudit.recent(),
+       include_technical: false,
+       paused: false,
+       filters: %{query: "", method: "", status: ""}
+     )}
   end
 
   @impl true
+  def handle_event(
+        "filter_logs",
+        %{"filters" => %{"query" => query, "method" => method, "status" => status}},
+        socket
+      )
+      when is_binary(query) and is_binary(method) and is_binary(status) do
+    filters = %{query: String.slice(query, 0, 200), method: method, status: status}
+    {:noreply, assign(socket, :filters, filters)}
+  end
+
+  def handle_event("filter_logs", _, socket), do: {:noreply, socket}
+
   def handle_event("toggle_technical", _, socket),
     do: {:noreply, assign(socket, :include_technical, !socket.assigns.include_technical)}
 
+  def handle_event("toggle_pause", _, %{assigns: %{paused: true}} = socket),
+    do: {:noreply, assign(socket, paused: false, entries: HTTPAudit.recent())}
+
+  def handle_event("toggle_pause", _, socket), do: {:noreply, assign(socket, :paused, true)}
+
   @impl true
   def handle_info(:refresh_audit_logs, socket) do
-    entries = HTTPAudit.recent()
     schedule_refresh()
-    {:noreply, assign(socket, :entries, entries)}
+
+    if socket.assigns.paused do
+      {:noreply, socket}
+    else
+      {:noreply, assign(socket, :entries, HTTPAudit.recent())}
+    end
   end
 
   defp schedule_refresh, do: Process.send_after(self(), :refresh_audit_logs, @refresh_interval_ms)
 
-  defp visible_entries(entries, true), do: entries
+  defp visible_entries(entries, filters, include_technical) do
+    query = filters.query |> String.trim() |> String.downcase()
 
-  defp visible_entries(entries, false) do
-    Enum.reject(entries, &(&1.status < 400 and &1.route in ["unmatched", "/metrics"]))
+    Enum.filter(entries, fn entry ->
+      (include_technical or not technical?(entry)) and
+        (filters.method == "" or filters.method == entry.method) and
+        (filters.status == "" or filters.status == status_class(entry.status)) and
+        matches_query?(entry, query)
+    end)
   end
+
+  defp technical?(entry), do: entry.status < 400 and entry.route in ["unmatched", "/metrics"]
+
+  defp matches_query?(_entry, ""), do: true
+
+  defp matches_query?(entry, query) do
+    [entry.route, route_label(entry), actor_label(entry), Map.get(entry, :request_id, "")]
+    |> Enum.any?(&String.contains?(String.downcase(&1), query))
+  end
+
+  defp status_class(status), do: Integer.to_string(div(status, 100))
+
+  defp actor_label(%{actor_id: "anonymous"}), do: "Anónimo"
+  defp actor_label(%{actor_id: actor}), do: actor
 
   defp route_label(%{route: "unmatched", status: status}) when status >= 400, do: "Sin ruta"
   defp route_label(%{route: "unmatched"}), do: "Recurso sin ruta"
@@ -411,10 +463,11 @@ defmodule FootballMarketWeb.AuditLogsLive do
   @impl true
   def render(assigns) do
     assigns =
-      assign(
-        assigns,
-        :visible_entries,
-        visible_entries(assigns.entries, assigns.include_technical)
+      assign(assigns,
+        visible_entries:
+          visible_entries(assigns.entries, assigns.filters, assigns.include_technical),
+        methods: @methods,
+        statuses: @statuses
       )
 
     ~H"""
@@ -429,67 +482,123 @@ defmodule FootballMarketWeb.AuditLogsLive do
         <header class="page-heading">
           <div>
             <h1 id="audit-logs-heading">Auditoría web</h1>
-            <p class="section-description">
-              Solicitudes HTTP recientes. La vista se actualiza cada segundo.
-            </p>
+            <p class="section-description">Solicitudes HTTP recientes del servidor.</p>
           </div>
-          <button
-            type="button"
-            class="secondary-button"
-            phx-click="toggle_technical"
-            aria-pressed={to_string(@include_technical)}
-          >
-            Incluir tráfico técnico
-          </button>
         </header>
 
-        <p :if={@visible_entries == []} role="status">No hay solicitudes para mostrar.</p>
+        <div class="audit-console">
+          <div class="audit-console-bar">
+            <div class="audit-console-state">
+              <span class={["audit-live-state", @paused && "audit-paused"]}>
+                {if @paused, do: "En pausa", else: "En vivo"}
+              </span>
+              <span>{length(@visible_entries)} de {length(@entries)} solicitudes</span>
+            </div>
+            <button type="button" phx-click="toggle_pause">
+              {if @paused, do: "Reanudar", else: "Pausar"}
+            </button>
+          </div>
 
-        <div
-          :if={@visible_entries != []}
-          class="table-scroll audit-log-table"
-          role="region"
-          aria-labelledby="audit-logs-heading"
-          tabindex="0"
-        >
-          <table id="audit-log-entries">
-            <thead>
-              <tr>
-                <th scope="col">Fecha y hora (UTC)</th>
-                <th scope="col">Usuario</th>
-                <th scope="col">Operación</th>
-                <th scope="col">Parámetros permitidos</th>
-                <th scope="col">ID de solicitud</th>
-                <th scope="col">Estado HTTP</th>
-                <th scope="col">Duración</th>
-              </tr>
-            </thead>
-            <tbody>
-              <tr :for={entry <- @visible_entries}>
-                <td>
-                  <time datetime={DateTime.to_iso8601(entry.timestamp)}>
-                    {Calendar.strftime(entry.timestamp, "%d/%m/%Y %H:%M:%S")}
-                  </time>
-                </td>
-                <td>
-                  <code>{if entry.actor_id == "anonymous", do: "Anónimo", else: entry.actor_id}</code>
-                </td>
-                <th scope="row">
-                  <code>{entry.method} {route_label(entry)}</code>
-                  <span :if={entry.event == "http.request.exception"} class="audit-log-detail">
-                    Excepción
-                  </span>
-                </th>
-                <td>
-                  <span :if={map_size(entry.parameters) == 0}>—</span>
-                  <code :if={map_size(entry.parameters) > 0}>{Jason.encode!(entry.parameters)}</code>
-                </td>
-                <td><code>{Map.get(entry, :request_id, "—")}</code></td>
-                <td>{entry.status}</td>
-                <td>{entry.duration_ms} ms</td>
-              </tr>
-            </tbody>
-          </table>
+          <form
+            id="audit-log-filters"
+            class="audit-filters"
+            phx-change="filter_logs"
+            phx-submit="filter_logs"
+          >
+            <label class="audit-search">
+              <span>Buscar</span>
+              <input
+                type="search"
+                name="filters[query]"
+                value={@filters.query}
+                placeholder="Ruta, usuario o ID de solicitud"
+                maxlength="200"
+                phx-debounce="250"
+              />
+            </label>
+            <label>
+              <span>Método</span>
+              <select name="filters[method]">
+                <option value="">Todos</option>
+                <option :for={method <- @methods} value={method} selected={@filters.method == method}>
+                  {method}
+                </option>
+              </select>
+            </label>
+            <label>
+              <span>Estado HTTP</span>
+              <select name="filters[status]">
+                <option value="">Todos</option>
+                <option
+                  :for={{value, label} <- @statuses}
+                  value={value}
+                  selected={@filters.status == value}
+                >
+                  {label}
+                </option>
+              </select>
+            </label>
+            <button
+              type="button"
+              phx-click="toggle_technical"
+              aria-pressed={to_string(@include_technical)}
+            >
+              Incluir tráfico técnico
+            </button>
+          </form>
+
+          <p :if={@visible_entries == []} class="audit-empty" role="status">
+            {if @entries == [],
+              do: "Todavía no hay solicitudes registradas.",
+              else: "Ninguna solicitud coincide con los filtros."}
+          </p>
+
+          <div
+            :if={@visible_entries != []}
+            class="audit-log-table"
+            role="region"
+            aria-label="Resultados de auditoría"
+            tabindex="0"
+          >
+            <table id="audit-log-entries">
+              <thead>
+                <tr>
+                  <th scope="col">Fecha y hora (UTC)</th>
+                  <th scope="col">Operación</th>
+                  <th scope="col">Estado</th>
+                  <th scope="col">Duración</th>
+                  <th scope="col">Usuario</th>
+                  <th scope="col">ID de solicitud</th>
+                  <th scope="col">Parámetros permitidos</th>
+                </tr>
+              </thead>
+              <tbody>
+                <tr :for={entry <- @visible_entries}>
+                  <td>
+                    <time datetime={DateTime.to_iso8601(entry.timestamp)}>
+                      {Calendar.strftime(entry.timestamp, "%Y-%m-%d %H:%M:%S.%f")}
+                    </time>
+                  </td>
+                  <th scope="row">
+                    <code><span class="audit-method">{entry.method}</span> {route_label(entry)}</code>
+                    <span :if={entry.event == "http.request.exception"} class="audit-log-detail">
+                      Excepción
+                    </span>
+                  </th>
+                  <td>
+                    <span class="audit-status" data-status={status_class(entry.status)}>{entry.status}</span>
+                  </td>
+                  <td class="audit-duration">{entry.duration_ms} ms</td>
+                  <td><code>{actor_label(entry)}</code></td>
+                  <td><code>{Map.get(entry, :request_id, "—")}</code></td>
+                  <td>
+                    <span :if={map_size(entry.parameters) == 0}>—</span>
+                    <code :if={map_size(entry.parameters) > 0}>{Jason.encode!(entry.parameters)}</code>
+                  </td>
+                </tr>
+              </tbody>
+            </table>
+          </div>
         </div>
       </section>
     </.shell>
@@ -813,14 +922,14 @@ defmodule FootballMarketWeb.LocalAdminLive do
   }
 
   def mount(_params, _session, socket) do
-    if connected?(socket), do: Process.send_after(self(), :refresh, @refresh_ms)
-    {:ok, socket |> assign(:notice, nil) |> reload_data()}
+    {:ok, socket |> assign(notice: nil, refresh_timer: nil) |> reload_data()}
   end
 
-  def handle_info(:refresh, socket) do
-    Process.send_after(self(), :refresh, @refresh_ms)
+  def handle_info({:timeout, timer, :refresh}, %{assigns: %{refresh_timer: timer}} = socket) do
     {:noreply, reload_data(socket)}
   end
+
+  def handle_info({:timeout, _old_timer, :refresh}, socket), do: {:noreply, socket}
 
   def handle_event("refresh", _params, socket), do: {:noreply, reload_data(socket)}
 
@@ -880,15 +989,15 @@ defmodule FootballMarketWeb.LocalAdminLive do
           <h2 id="ops-health-heading">Salud del sistema</h2>
           <div class="ops-health-update">
             <span class="ops-health-connection" role="status">
-              <span class="ops-health-live">En vivo</span>
+              <span class="ops-health-live">
+                <span class="ops-health-signal" aria-hidden="true"><i></i><i></i><i></i></span>
+                En vivo
+              </span>
               <span class="ops-health-offline">Conectando…</span>
             </span>
             <span id="ops-health-checked">
               Última comprobación
-              <time
-                id={"ops-health-time-#{DateTime.to_unix(@health_checked_at, :microsecond)}"}
-                datetime={DateTime.to_iso8601(@health_checked_at)}
-              >
+              <time datetime={DateTime.to_iso8601(@health_checked_at)}>
                 {Calendar.strftime(@health_checked_at, "%H:%M:%S")} UTC
               </time>
             </span>
@@ -966,11 +1075,15 @@ defmodule FootballMarketWeb.LocalAdminLive do
   defp reload_data(socket) do
     data = Sync.ops_snapshot()
 
+    if timer = socket.assigns.refresh_timer, do: Process.cancel_timer(timer)
+    timer = if connected?(socket), do: :erlang.start_timer(@refresh_ms, self(), :refresh)
+
     assign(socket,
       db: data.db,
       readiness: data.readiness,
       health_info: Health.info(),
       health_checked_at: DateTime.utc_now(),
+      refresh_timer: timer,
       table_counts:
         Enum.map(data.table_counts, fn {k, v} -> {Map.get(@table_labels, k, to_string(k)), v} end),
       primary_inventory_account: data.primary_inventory_account,

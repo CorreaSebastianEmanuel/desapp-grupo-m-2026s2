@@ -24,10 +24,6 @@ config :football_market, FootballMarket.Repo,
 
 # For development, we disable any cache and enable
 # debugging and code reloading.
-#
-# The watchers configuration can be used to run external
-# watchers to your application. For example, we can use it
-# to bundle .js and .css sources.
 config :football_market, FootballMarketWeb.Endpoint,
   # Binding to loopback ipv4 address prevents access from other machines.
   # Change to `ip: {0, 0, 0, 0}` to allow access from other machines.
@@ -35,11 +31,7 @@ config :football_market, FootballMarketWeb.Endpoint,
   check_origin: false,
   code_reloader: true,
   debug_errors: true,
-  secret_key_base: "LSvgDeGfMH1XBkSsiRklvecBkvdKUrYsrJ2r40RlRhGH99sGpdPBXB7cWjY1yG60",
-  watchers: [
-    esbuild: {Esbuild, :install_and_run, [:football_market, ~w(--sourcemap=inline --watch)]},
-    tailwind: {Tailwind, :install_and_run, [:football_market, ~w(--watch)]}
-  ]
+  secret_key_base: "LSvgDeGfMH1XBkSsiRklvecBkvdKUrYsrJ2r40RlRhGH99sGpdPBXB7cWjY1yG60"
 
 # ## SSL Support
 #

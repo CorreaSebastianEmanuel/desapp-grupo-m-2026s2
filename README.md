@@ -15,7 +15,7 @@ This repository contains the Phoenix foundation for Football Player Market. Post
 - Hex and Rebar (the preparation commands install them if absent)
 - Phoenix dependencies locked by `mix.lock`; `phx_new` is not needed to build the checked-in application
 - Network access during preparation only
-- Docker Engine 27+ or current Docker Desktop with Compose v2
+- Docker Engine 27+ or current Docker Desktop with Compose v2.20.2+
 - TCP ports 4000, 5432, and 6379 free on loopback
 
 ### Local PostgreSQL and Redis
@@ -48,6 +48,19 @@ The supported baseline is exact. Select the pinned toolchain in your version man
 ```
 
 The check exits nonzero and names the mismatch when Elixir, OTP, ERTS, Mix, or Erlang is absent or unsupported. Do not continue on a mismatch.
+
+### Local development with fewer background processes
+
+Use `mix phx.server` when editing frontend assets and you want automatic JavaScript and CSS builds. For a demo or a backend-only session, build assets once and start Phoenix without the asset watchers:
+
+```bash
+mix assets.build
+DEV_ASSET_WATCHERS=0 mix phx.server
+```
+
+Phoenix still reloads Elixir code and the browser still reloads when built assets change. Rerun `mix assets.build` after changing JavaScript, CSS, or classes in templates. The [monitoring and local analysis tools](docs/OBSERVABILITY.md) can be started independently when needed.
+
+Development keeps SQL telemetry for metrics and skips printing every query. Start with `DEV_SQL_LOG=1 mix phx.server` when you need the query log.
 
 ### Development demonstration catalog
 
@@ -154,6 +167,8 @@ The view refreshes every second and shows the latest 100 terminal HTTP events
 from the current application node, including the actor, allowed parameters,
 and request ID. The view hides successful metrics scrapes and requests without
 a route by default. Use **Incluir tráfico técnico** to show them.
+Search by route, actor, or request ID, filter by HTTP method and status class,
+or pause the live feed to inspect the current results.
 The in-memory history starts over when the node restarts.
 
 Synchronization runs preserve the originating `correlation_id`, including when

@@ -12,11 +12,12 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
-      interval: 2s
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      start_interval: 2s
       timeout: 3s
-      retries: 12
-      start_period: 5s
+      retries: 3
+      start_period: 30s
   redis:
     image: redis:8.2.1-alpine@sha256:987c376c727652f99625c7d205a1cba3cb2c53b92b0b62aade2bd48ee1593232
     command: ["redis-server", "--appendonly", "yes"]
@@ -26,10 +27,11 @@ services:
       - redis_data:/data
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 2s
+      interval: 10s
+      start_interval: 2s
       timeout: 3s
-      retries: 12
-      start_period: 3s
+      retries: 3
+      start_period: 30s
 
 volumes:
   postgres_data:

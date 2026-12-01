@@ -146,6 +146,12 @@ defmodule FootballMarketWeb.WorkspaceComponents do
             >
               <.icon name={icon} class="nav-icon" /><span>{label}</span>
             </.link>
+            <.link
+              navigate="/administration/audit-logs"
+              aria-current={@destination == "/administration/audit-logs" && "page"}
+            >
+              <.icon name="hero-clipboard-document-list" class="nav-icon" /><span>Auditoría web</span>
+            </.link>
             <a
               :if={@administrator}
               href="/administration"

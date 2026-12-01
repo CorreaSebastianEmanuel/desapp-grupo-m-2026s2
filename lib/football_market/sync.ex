@@ -492,7 +492,7 @@ defmodule FootballMarket.Sync do
   def ops_snapshot do
     %{
       db: database_status(),
-      redis: redis_status(),
+      readiness: FootballMarket.Infrastructure.Health.readiness(),
       table_counts: table_counts(),
       primary_inventory_account: primary_inventory_account(),
       queues: queue_counts(),
@@ -570,18 +570,6 @@ defmodule FootballMarket.Sync do
     end
   rescue
     _ -> %{status: :unavailable, name: nil, timestamp: nil}
-  end
-
-  defp redis_status do
-    case Application.get_env(:football_market, :redis) do
-      config when is_list(config) ->
-        if FootballMarket.Infrastructure.Health.ping_redis(config) == :ready,
-          do: :connected,
-          else: :unavailable
-
-      _ ->
-        :unconfigured
-    end
   end
 
   defp table_counts do

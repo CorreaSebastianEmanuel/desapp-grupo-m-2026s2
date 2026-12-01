@@ -287,7 +287,8 @@ defmodule FootballMarketWeb.Plugs.BrowserAuth do
              "/portfolio",
              "/conditional-orders",
              "/administration",
-             "/administration/business-metrics"
+             "/administration/business-metrics",
+             "/administration/audit-logs"
            ],
       do: path
 

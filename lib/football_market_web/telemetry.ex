@@ -61,6 +61,7 @@ defmodule FootballMarketWeb.RequestLogger do
   @behaviour Plug
   require Logger
   alias FootballMarket.Observability
+  alias FootballMarket.Observability.HTTPAudit
 
   @impl true
   def init(options), do: options
@@ -122,7 +123,7 @@ defmodule FootballMarketWeb.RequestLogger do
         %{route: route, status_class: "#{div(status, 100)}xx"}
       )
 
-      Logger.log(if(status >= 500, do: :error, else: :info), "HTTP request finished",
+      fields = [
         event: event,
         method: state.method,
         route: route,
@@ -130,7 +131,10 @@ defmodule FootballMarketWeb.RequestLogger do
         actor_id: actor_id(conn),
         parameters: safe_parameters(conn),
         duration_ms: System.convert_time_unit(duration, :native, :millisecond)
-      )
+      ]
+
+      HTTPAudit.record(state.context ++ fields)
+      Logger.log(if(status >= 500, do: :error, else: :info), "HTTP request finished", fields)
     end)
   end
 

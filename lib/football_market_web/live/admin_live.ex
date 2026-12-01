@@ -1,5 +1,6 @@
 # Administration LiveViews:
 #   * `FootballMarketWeb.AdministrationLive` (`/administration`) — strategies and market operations
+#   * `FootballMarketWeb.AuditLogsLive` (`/administration/audit-logs`) — recent HTTP audit events
 #   * `FootballMarketWeb.LocalAdminLive` (`/__local/ops`) — local dev operational dashboard
 
 defmodule FootballMarketWeb.AdministrationLive do
@@ -363,6 +364,132 @@ defmodule FootballMarketWeb.AdministrationLive do
   end
 end
 
+defmodule FootballMarketWeb.AuditLogsLive do
+  @moduledoc "Signed-in workspace view of recent HTTP audit events."
+  use FootballMarketWeb, :live_view
+
+  import FootballMarketWeb.WorkspaceComponents, only: [shell: 1]
+  alias FootballMarket.Accounts
+  alias FootballMarket.Observability.HTTPAudit
+  alias FootballMarketWeb.Workspace.Helpers, as: Session
+
+  @refresh_interval_ms 1_000
+
+  @impl true
+  def mount(_, _, socket) do
+    if connected?(socket), do: schedule_refresh()
+
+    {:ok,
+     socket
+     |> Session.reload_credit_balance()
+     |> assign(entries: HTTPAudit.recent(), include_technical: false)}
+  end
+
+  @impl true
+  def handle_event("toggle_technical", _, socket),
+    do: {:noreply, assign(socket, :include_technical, !socket.assigns.include_technical)}
+
+  @impl true
+  def handle_info(:refresh_audit_logs, socket) do
+    entries = HTTPAudit.recent()
+    schedule_refresh()
+    {:noreply, assign(socket, :entries, entries)}
+  end
+
+  defp schedule_refresh, do: Process.send_after(self(), :refresh_audit_logs, @refresh_interval_ms)
+
+  defp visible_entries(entries, true), do: entries
+
+  defp visible_entries(entries, false) do
+    Enum.reject(entries, &(&1.status < 400 and &1.route in ["unmatched", "/metrics"]))
+  end
+
+  defp route_label(%{route: "unmatched", status: status}) when status >= 400, do: "Sin ruta"
+  defp route_label(%{route: "unmatched"}), do: "Recurso sin ruta"
+  defp route_label(%{route: route}), do: route
+
+  @impl true
+  def render(assigns) do
+    assigns = assign(assigns, :visible_entries, visible_entries(assigns.entries, assigns.include_technical))
+
+    ~H"""
+    <.shell
+      actor={@actor}
+      destination="/administration/audit-logs"
+      administrator={Accounts.administrator?(Session.domain_actor(@actor))}
+      credit_balance={@credit_balance}
+      credit_balance_unavailable={@credit_balance_unavailable}
+    >
+      <section id="audit-logs" aria-labelledby="audit-logs-heading">
+        <header class="page-heading">
+          <div>
+            <h1 id="audit-logs-heading">Auditoría web</h1>
+            <p class="section-description">
+              Solicitudes HTTP recientes. La vista se actualiza cada segundo.
+            </p>
+          </div>
+          <button
+            type="button"
+            class="secondary-button"
+            phx-click="toggle_technical"
+            aria-pressed={to_string(@include_technical)}
+          >
+            Incluir tráfico técnico
+          </button>
+        </header>
+
+        <p :if={@visible_entries == []} role="status">No hay solicitudes para mostrar.</p>
+
+        <div
+          :if={@visible_entries != []}
+          class="table-scroll audit-log-table"
+          role="region"
+          aria-labelledby="audit-logs-heading"
+          tabindex="0"
+        >
+          <table id="audit-log-entries">
+            <thead>
+              <tr>
+                <th scope="col">Fecha y hora (UTC)</th>
+                <th scope="col">Usuario</th>
+                <th scope="col">Operación</th>
+                <th scope="col">Parámetros permitidos</th>
+                <th scope="col">ID de solicitud</th>
+                <th scope="col">Estado HTTP</th>
+                <th scope="col">Duración</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr :for={entry <- @visible_entries}>
+                <td>
+                  <time datetime={DateTime.to_iso8601(entry.timestamp)}>
+                    {Calendar.strftime(entry.timestamp, "%d/%m/%Y %H:%M:%S")}
+                  </time>
+                </td>
+                <td><code>{if entry.actor_id == "anonymous", do: "Anónimo", else: entry.actor_id}</code></td>
+                <th scope="row">
+                  <code>{entry.method} {route_label(entry)}</code>
+                  <span :if={entry.event == "http.request.exception"} class="audit-log-detail">
+                    Excepción
+                  </span>
+                </th>
+                <td>
+                  <span :if={map_size(entry.parameters) == 0}>—</span>
+                  <code :if={map_size(entry.parameters) > 0}>{Jason.encode!(entry.parameters)}</code>
+                </td>
+                <td><code>{Map.get(entry, :request_id, "—")}</code></td>
+                <td>{entry.status}</td>
+                <td>{entry.duration_ms} ms</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </.shell>
+    """
+  end
+end
+
 defmodule FootballMarketWeb.BusinessMetricsLive do
   @moduledoc "Administrator read-only view of retained business aggregates."
   use FootballMarketWeb, :live_view
@@ -678,6 +805,7 @@ defmodule FootballMarketWeb.LocalAdminLive do
   use FootballMarketWeb, :live_view
 
   alias FootballMarket.Sync
+  alias FootballMarket.Infrastructure.Health
 
   @refresh_ms 10_000
   @table_labels %{
@@ -743,21 +871,76 @@ defmodule FootballMarketWeb.LocalAdminLive do
         <div>
           <p class="eyebrow">SOLO DESARROLLO LOCAL</p>
           <h1>Operaciones</h1>
-          <p>Estado de PostgreSQL, catálogo y trabajos en segundo plano.</p>
+          <p>Salud del sistema, catálogo y trabajos en segundo plano.</p>
         </div>
         <button type="button" phx-click="refresh">Actualizar</button>
       </header>
 
       <p :if={@notice} id="local-admin-notice" role="status">{@notice}</p>
 
-      <section class="local-admin-panel">
-        <h2>1 · Datos y servicios</h2>
-        <p>
-          PostgreSQL:
-          <strong>{if(@db.status == :connected, do: "conectada", else: "no disponible")}</strong>
-          <span :if={@db.name}> · {@db.name}</span>
+      <section
+        id="ops-health"
+        class="local-admin-panel ops-health"
+        aria-labelledby="ops-health-heading"
+      >
+        <header class="ops-health-header">
+          <h2 id="ops-health-heading">Salud del sistema</h2>
+          <div class="ops-health-update">
+            <span class="ops-health-connection" role="status">
+              <span class="ops-health-live">En vivo</span>
+              <span class="ops-health-offline">Conectando…</span>
+            </span>
+            <span id="ops-health-checked">
+              Última comprobación
+              <time
+                id={"ops-health-time-#{DateTime.to_unix(@health_checked_at, :microsecond)}"}
+                datetime={DateTime.to_iso8601(@health_checked_at)}
+              >
+                {Calendar.strftime(@health_checked_at, "%H:%M:%S")} UTC
+              </time>
+            </span>
+          </div>
+        </header>
+
+        <dl class="ops-health-grid">
+          <div>
+            <dt><a href="/health/live">Aplicación</a></dt>
+            <dd class="status-good">En ejecución</dd>
+          </div>
+          <div>
+            <dt><a href="/health/ready">Disponibilidad</a></dt>
+            <dd class={status_class(@readiness.status)}>{status_label(@readiness.status)}</dd>
+          </div>
+          <div :for={{service, name} <- [postgresql: "PostgreSQL", redis: "Redis", oban: "Oban"]}>
+            <dt>{name}</dt>
+            <dd class={status_class(@readiness.dependencies[service])}>
+              {status_label(@readiness.dependencies[service])}
+            </dd>
+          </div>
+        </dl>
+        <p :if={@readiness.dependencies.redis == :degraded} class="ops-health-note">
+          Redis está fuera de servicio. El ranking puede seguir leyendo desde PostgreSQL.
         </p>
-        <p>Redis: <strong>{@redis}</strong></p>
+        <div class="ops-health-details">
+          <p>
+            <a href="/health/info">{@health_info.application} {@health_info.version}</a>
+            <span>Elixir {@health_info.elixir} · OTP {@health_info.otp_release}</span>
+          </p>
+          <a
+            class="ops-health-dashboard"
+            href="http://localhost:3000/d/football-market/football-market"
+            target="_blank"
+            rel="noopener"
+          >
+            Ver tablero de Grafana
+            <.icon name="hero-arrow-top-right-on-square" />
+          </a>
+        </div>
+      </section>
+
+      <section class="local-admin-panel">
+        <h2>Datos</h2>
+        <p :if={@db.name}>Base de datos <strong>{@db.name}</strong></p>
         <dl class="local-admin-counts">
           <div :for={{label, value} <- @table_counts}>
             <dt>{label}</dt><dd>{value}</dd>
@@ -766,7 +949,7 @@ defmodule FootballMarketWeb.LocalAdminLive do
       </section>
 
       <section class="local-admin-panel">
-        <h2>2 · Jobs</h2>
+        <h2>Jobs</h2>
         <div class="local-admin-job-grid">
           <button :if={@football_data_configured} type="button" phx-click="start_catalog">
             Sincronizar catálogo completo
@@ -793,7 +976,9 @@ defmodule FootballMarketWeb.LocalAdminLive do
 
     assign(socket,
       db: data.db,
-      redis: data.redis,
+      readiness: data.readiness,
+      health_info: Health.info(),
+      health_checked_at: DateTime.utc_now(),
       table_counts:
         Enum.map(data.table_counts, fn {k, v} -> {Map.get(@table_labels, k, to_string(k)), v} end),
       primary_inventory_account: data.primary_inventory_account,
@@ -803,4 +988,12 @@ defmodule FootballMarketWeb.LocalAdminLive do
       fotmob_enabled: data.fotmob_enabled
     )
   end
+
+  defp status_label(:ready), do: "Disponible"
+  defp status_label(:degraded), do: "Degradado"
+  defp status_label(:unavailable), do: "No disponible"
+
+  defp status_class(:ready), do: "status-good"
+  defp status_class(:unavailable), do: "status-bad"
+  defp status_class(:degraded), do: "status-degraded"
 end

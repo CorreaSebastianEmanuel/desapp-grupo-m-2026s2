@@ -33,7 +33,7 @@ with the deployment's application address. Without a non-empty
 `METRICS_SCRAPE_TOKEN`, the endpoint returns `401 Unauthorized` for every
 request.
 
-### Optional local Prometheus demonstration
+### Optional local Prometheus and Grafana demonstration
 
 To scrape a locally running Phoenix server on port `4000` without altering the core `compose.yaml` contract:
 
@@ -44,7 +44,7 @@ cp docs/observability/prometheus.yml.example tmp/prometheus/prometheus.yml
 docker compose -f docs/observability/compose.prometheus.yaml up
 ```
 
-Then open Prometheus at `http://127.0.0.1:9090`. Stop it with `docker compose -f docs/observability/compose.prometheus.yaml down`.
+Open the [Football Market dashboard](http://localhost:3000/d/football-market/football-market) to see HTTP traffic, HTTP and PostgreSQL latency, BEAM memory, and ranking cache activity. The demo listens on loopback and Grafana opens with read-only access. Prometheus is available at `http://127.0.0.1:9090` for individual queries. Stop both services with `docker compose -f docs/observability/compose.prometheus.yaml down`.
 
 ## Advanced business metrics (`GET /api/business-metrics`)
 

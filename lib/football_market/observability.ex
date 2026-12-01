@@ -130,6 +130,36 @@ defmodule FootballMarket.Observability do
   defp job_state(_), do: :unknown
 end
 
+defmodule FootballMarket.Observability.HTTPAudit do
+  @moduledoc "Keeps a bounded, in-memory window of HTTP audit events on this node."
+  use GenServer
+
+  @limit 100
+
+  def start_link(_opts), do: GenServer.start_link(__MODULE__, :ok, name: __MODULE__)
+
+  def record(fields) do
+    entry = fields |> Map.new() |> Map.put(:timestamp, DateTime.utc_now(:millisecond))
+    GenServer.cast(__MODULE__, {:record, entry})
+  end
+
+  def recent, do: GenServer.call(__MODULE__, :recent)
+
+  @impl true
+  def init(:ok), do: {:ok, {:queue.new(), 0}}
+
+  @impl true
+  def handle_cast({:record, entry}, {queue, @limit}),
+    do: {:noreply, {:queue.in(entry, :queue.drop(queue)), @limit}}
+
+  def handle_cast({:record, entry}, {queue, count}),
+    do: {:noreply, {:queue.in(entry, queue), count + 1}}
+
+  @impl true
+  def handle_call(:recent, _from, {queue, _count} = state),
+    do: {:reply, queue |> :queue.to_list() |> Enum.reverse(), state}
+end
+
 defmodule FootballMarket.Observability.JSONFormatter do
   @moduledoc "Structured JSON-line Logger formatter configured in `config/runtime.exs`."
 

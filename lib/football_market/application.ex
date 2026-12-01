@@ -12,6 +12,7 @@ defmodule FootballMarket.Application do
         [
           FootballMarket.Repo,
           {Oban, Application.fetch_env!(:football_market, Oban)},
+          FootballMarket.Observability.HTTPAudit,
           FootballMarketWeb.Telemetry,
           FootballMarketWeb.RequestQuota,
           {DNSCluster,

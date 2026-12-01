@@ -1934,6 +1934,13 @@
       "profile": "integration"
     },
     {
+      "id": "fd74ba7c994d9cbd41a03007",
+      "runner": "exunit",
+      "file": "test/web/admin_live_test.exs",
+      "case_id": "FootballMarketWeb.AdminLiveTest:test investors can see new HTTP audit events and filtered parameters",
+      "profile": "integration"
+    },
+    {
       "id": "fdad02417087e7e5b904fe42",
       "runner": "python",
       "file": "test/scripts/application_coverage_test.py",

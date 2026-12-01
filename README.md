@@ -149,6 +149,13 @@ single terminal fallback `http.request.exception` when no stop was emitted.
 Terminal records include method, template route when available, status and
 `duration_ms`. Static serving is instrumented too.
 
+Signed-in users can open **Auditoría web** at `/administration/audit-logs`.
+The view refreshes every second and shows the latest 100 terminal HTTP events
+from the current application node, including the actor, allowed parameters,
+and request ID. The view hides successful metrics scrapes and requests without
+a route by default. Use **Incluir tráfico técnico** to show them.
+The in-memory history starts over when the node restarts.
+
 Synchronization runs preserve the originating `correlation_id`, including when
 later requests coalesce. Background runs generate their own ID. Job metadata
 carries that root through durable retries, recovery, delayed calculation dispatch

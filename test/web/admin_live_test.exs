@@ -84,11 +84,68 @@ defmodule FootballMarketWeb.AdminLiveTest do
 
     {:ok, view, html} = live(admin_conn, "/__local/ops")
     assert html =~ "Operaciones"
-    assert html =~ "PostgreSQL"
+    assert has_element?(view, "#ops-health h2", "Salud del sistema")
+    assert has_element?(view, "#ops-health [role=status]", "En vivo")
+    assert has_element?(view, "#ops-health-checked time[datetime]", "UTC")
+    assert has_element?(view, ~s(#ops-health a[href="/health/live"]), "Aplicación")
+    assert has_element?(view, ~s(#ops-health a[href="/health/ready"]), "Disponibilidad")
+    assert has_element?(view, ~s(#ops-health a[href="/health/info"]), "football_market")
+    assert has_element?(
+             view,
+             ~s(#ops-health a[href="http://localhost:3000/d/football-market/football-market"]),
+             "Grafana"
+           )
+    assert has_element?(view, "#ops-health dt", "PostgreSQL")
+    assert has_element?(view, "#ops-health dt", "Redis")
+    assert has_element?(view, "#ops-health dt", "Oban")
+
+    previous_check = :sys.get_state(view.pid).socket.assigns.health_checked_at
+    refreshed_html = render_click(view, "refresh", %{})
+    assert refreshed_html =~ "Última comprobación"
+    assert DateTime.after?(:sys.get_state(view.pid).socket.assigns.health_checked_at, previous_check)
+
     assert render_click(view, "run_job", %{"id" => %{"nested" => "value"}}) =~ "Operaciones"
 
     notice_html = render_click(view, "run_support_job", %{"job" => "quote_close"})
     assert notice_html =~ "Job auxiliar encolado"
+  end
+
+  test "investors can see new HTTP audit events and filtered parameters" do
+    path = "/administration/audit-logs"
+    investor = create_user!()
+
+    assert build_conn() |> get(path) |> redirected_to(303) =~
+             "/sign-in?return_to=%2Fadministration%2Faudit-logs"
+
+    {:ok, view, initial} = build_conn() |> with_browser_session(investor) |> live(path)
+    assert initial =~ "Auditoría web"
+    assert has_element?(view, "nav a[href='/administration/audit-logs']")
+    refute has_element?(view, "nav a[href='/administration']")
+
+    static_request_id = "audit-static-000000000000000"
+
+    assert build_conn()
+           |> put_req_header("x-request-id", static_request_id)
+           |> get("/robots.txt")
+           |> response(200)
+
+    request = get(build_conn(), "/health/live?page_size=732&password=audit-private-value")
+    assert json_response(request, 200)
+    [request_id] = get_resp_header(request, "x-request-id")
+
+    assert Enum.any?(1..30, fn _attempt ->
+             Process.sleep(100)
+             has_element?(view, "#audit-log-entries td", ~s({"page_size":"732"}))
+           end)
+
+    assert has_element?(view, "#audit-log-entries th[scope=row]", "GET /health/live")
+    assert has_element?(view, "#audit-log-entries td", "Anónimo")
+    assert has_element?(view, "#audit-log-entries td", request_id)
+    refute has_element?(view, "#audit-log-entries td", static_request_id)
+    refute render(view) =~ "audit-private-value"
+
+    view |> element(~s(button[phx-click="toggle_technical"])) |> render_click()
+    assert has_element?(view, "#audit-log-entries td", static_request_id)
   end
 
   test "business metrics dashboard is administrator-only and shows retained aggregates" do

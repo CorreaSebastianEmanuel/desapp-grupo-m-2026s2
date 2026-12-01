@@ -3,7 +3,7 @@ defmodule FootballMarket.Ranking.Cache do
 
   alias FootballMarket.Valuation.Configurations.Version
 
-  @ttl_seconds 30
+  @ttl_seconds 300
 
   def get(%Version{} = configuration, revision \\ "0") do
     key = key(configuration, revision)

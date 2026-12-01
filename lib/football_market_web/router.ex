@@ -94,6 +94,7 @@ defmodule FootballMarketWeb.Router do
       live "/ranking", WorkspaceLive, :ranking
       live "/players", WorkspaceLive, :players
       live "/conditional-orders", WorkspaceLive, :conditional_orders
+      live "/administration/audit-logs", AuditLogsLive, :index
     end
   end
 

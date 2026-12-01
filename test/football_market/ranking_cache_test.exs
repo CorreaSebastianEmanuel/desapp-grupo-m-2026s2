@@ -37,14 +37,14 @@ defmodule FootballMarket.Ranking.CacheTest do
     assert first == second
     assert hd(second.entries).quote_id == quote.quote.id
     assert TestRankingCache.state().gets == 2
-    assert [{key, 30}] = TestRankingCache.state().writes
+    assert [{key, 300}] = TestRankingCache.state().writes
     assert key =~ version.id
 
     TestRankingCache.expire_all()
     assert {:ok, third} = Ranking.read()
     assert third == first
     assert length(TestRankingCache.state().writes) == 2
-    assert Cache.ttl_seconds() == 30
+    assert Cache.ttl_seconds() == 300
   end
 
   test "falls back to PostgreSQL when Redis is unavailable" do
@@ -66,7 +66,7 @@ defmodule FootballMarket.Ranking.CacheTest do
 
     assert :ok = Cache.put(first, [])
     assert :ok = Cache.put(second, [])
-    assert [{first_key, 30}, {second_key, 30}] = TestRankingCache.state().writes
+    assert [{first_key, 300}, {second_key, 300}] = TestRankingCache.state().writes
     refute first_key == second_key
   end
 
@@ -200,7 +200,7 @@ defmodule FootballMarket.Ranking.CacheTest do
     assert id == target.id
     assert {:ok, _} = Configurations.activate(market.version.id, target.id)
     assert {:ok, ^initial} = Ranking.read()
-    [{reactivated_key, 30} | _] = TestRankingCache.state().writes
+    [{reactivated_key, 300} | _] = TestRankingCache.state().writes
     refute reactivated_key == initial_key
     assert length(TestRankingCache.state().writes) == 3
 
@@ -261,13 +261,13 @@ defmodule FootballMarket.Ranking.CacheTest do
     assert {:ok, ^fresh} = Ranking.read()
     assert length(TestRankingCache.state().writes) == 2
 
-    TestRankingCache.advance(29)
+    TestRankingCache.advance(299)
     assert {:ok, ^fresh} = Ranking.read()
     assert length(TestRankingCache.state().writes) == 2
     TestRankingCache.advance(1)
     assert {:ok, ^fresh} = Ranking.read()
     assert length(TestRankingCache.state().writes) == 3
-    assert Enum.all?(TestRankingCache.state().writes, &(elem(&1, 1) == 30))
+    assert Enum.all?(TestRankingCache.state().writes, &(elem(&1, 1) == 300))
   end
 
   test "Redis failure during publication and recovery cannot reuse stale entries" do

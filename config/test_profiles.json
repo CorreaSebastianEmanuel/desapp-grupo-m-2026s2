@@ -387,6 +387,13 @@
       "profile": "unit"
     },
     {
+      "id": "277d92695be53d0810978e1c",
+      "runner": "exunit",
+      "file": "test/business_metrics_test.exs",
+      "case_id": "FootballMarketWeb.BusinessMetricsTest:test one dashboard snapshot excludes trades and searches committed between its aggregate reads",
+      "profile": "integration"
+    },
+    {
       "id": "278c744cce78bbeb988d103c",
       "runner": "exunit",
       "file": "test/accounts_test.exs",
@@ -1288,13 +1295,6 @@
       "file": "test/scripts/sonar_checkpoint_gate_test.py",
       "case_id": "test.scripts.sonar_checkpoint_gate_test.GateTest.test_stale_missing_duplicate_and_malformed_analysis_fail",
       "profile": "unit"
-    },
-    {
-      "id": "a65ea476014effd4fac2f8c5",
-      "runner": "exunit",
-      "file": "test/business_metrics_test.exs",
-      "case_id": "FootballMarketWeb.BusinessMetricsTest:test one dashboard snapshot excludes trades and jobs committed between its aggregate reads",
-      "profile": "integration"
     },
     {
       "id": "a69ac694af746c2abdf8f161",

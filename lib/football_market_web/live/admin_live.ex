@@ -561,17 +561,6 @@ defmodule FootballMarketWeb.BusinessMetricsLive do
     {"expired", "Vencidas"},
     {"rejected", "Rechazadas"}
   ]
-  @job_states [
-    {"available", "Disponibles"},
-    {"scheduled", "Programados"},
-    {"executing", "En ejecución"},
-    {"retryable", "Reintentables"},
-    {"completed", "Completados"},
-    {"discarded", "Descartados"},
-    {"cancelled", "Cancelados"},
-    {"suspended", "Suspendidos"}
-  ]
-
   defp cutoff(as_of) do
     case DateTime.from_iso8601(as_of) do
       {:ok, timestamp, _offset} -> Calendar.strftime(timestamp, "%d/%m/%Y · %H:%M:%S UTC")
@@ -614,11 +603,10 @@ defmodule FootballMarketWeb.BusinessMetricsLive do
           series={[performance_quotes: "Cotizaciones de rendimiento"]}
         />
         <.daily_chart
-          id="metrics-daily-jobs"
-          title="Trabajos en segundo plano"
-          description="Resultados de ejecución según los registros retenidos."
+          id="metrics-daily-league-searches"
+          title="Búsquedas con filtro de liga"
           daily={@daily}
-          series={[completed_jobs: "Completados", discarded_jobs: "Descartados"]}
+          series={[league_searches: "Búsquedas"]}
         />
       </div>
     </section>
@@ -677,8 +665,7 @@ defmodule FootballMarketWeb.BusinessMetricsLive do
     assigns =
       assign(assigns,
         order_states: @order_states,
-        request_states: @request_states,
-        job_states: @job_states
+        request_states: @request_states
       )
 
     ~H"""
@@ -729,12 +716,10 @@ defmodule FootballMarketWeb.BusinessMetricsLive do
         />
       </section>
 
-      <section class="strategy-card" aria-labelledby="metrics-jobs-heading">
-        <h2 id="metrics-jobs-heading">Trabajos en segundo plano</h2>
-        <.bar_chart
-          id="metrics-job-states"
-          rows={state_rows(@metrics.jobs.counts.by_state, @job_states)}
-        />
+      <section class="strategy-card" aria-labelledby="metrics-league-searches-heading">
+        <h2 id="metrics-league-searches-heading">Ligas más buscadas</h2>
+        <p class="business-metrics-daily-note">Últimos 7 días en UTC.</p>
+        <.bar_chart id="metrics-league-searches" rows={@metrics.league_searches} />
       </section>
     </div>
     """
@@ -744,7 +729,8 @@ defmodule FootballMarketWeb.BusinessMetricsLive do
   attr :rows, :list, required: true
 
   defp bar_chart(assigns) do
-    assigns = assign(assigns, :maximum, assigns.rows |> Enum.map(&elem(&1, 1)) |> Enum.max())
+    assigns =
+      assign(assigns, :maximum, assigns.rows |> Enum.map(&elem(&1, 1)) |> Enum.max(fn -> 0 end))
 
     ~H"""
     <%= if @maximum > 0 do %>

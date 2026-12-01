@@ -2,13 +2,15 @@ defmodule FootballMarket.BusinessMetrics do
   @moduledoc """
   Administrator-only aggregates of currently retained local records.
 
-  This is a database snapshot, not lifetime instrumentation. In particular,
-  Oban pruning removes job history. No provider calls or mutations occur.
+  Snapshot reads use retained database records, including Oban's pruned job
+  history in the API. Catalog search tracking stores daily counts by league.
   """
   import Ecto.Query
+  require Logger
 
   alias FootballMarket.{Accounts, Repo}
   alias FootballMarket.Accounts.AuthenticatedActor
+  alias FootballMarket.Catalog.League
   alias FootballMarket.Market.{ConditionalOrder, Purchase, Quote, Sale}
   alias FootballMarket.Quotes.CalculationRequest
   alias FootballMarket.Statistics.{Performance, ScopeCheck}
@@ -18,11 +20,37 @@ defmodule FootballMarket.BusinessMetrics do
   @job_states ~w(suspended available scheduled executing retryable completed discarded cancelled)
   @sections ~w(quotes conditional_orders portfolio_activity ingestion jobs)a
   @daily_days 7
+  @league_search_counts "league_search_counts"
 
   def snapshot(actor), do: authorized_snapshot(actor, false)
 
   @doc "Includes recent daily activity for the administrator dashboard."
   def dashboard_snapshot(actor), do: authorized_snapshot(actor, true)
+
+  @doc "Counts a submitted catalog search for an existing league on the current UTC day."
+  def record_league_search(league_id) do
+    with {:ok, id} <- Ecto.UUID.cast(league_id) do
+      search =
+        from l in League,
+          where: l.id == ^id,
+          select: %{
+            day: fragment("(statement_timestamp() AT TIME ZONE 'UTC')::date"),
+            league_id: l.id,
+            searches: 1
+          }
+
+      Repo.insert_all(@league_search_counts, search,
+        conflict_target: [:day, :league_id],
+        on_conflict: [inc: [searches: 1]]
+      )
+    end
+
+    :ok
+  rescue
+    _ in [DBConnection.ConnectionError, Postgrex.Error, Ecto.ConstraintError] ->
+      Logger.warning("Could not record a league search")
+      :ok
+  end
 
   defp authorized_snapshot(%AuthenticatedActor{} = actor, include_daily) do
     if Accounts.administrator?(actor),
@@ -57,25 +85,31 @@ defmodule FootballMarket.BusinessMetrics do
       performance_records: Repo.aggregate(Performance, :count)
     }
 
-    jobs = %{by_state: grouped_counts(Oban.Job, :state, @job_states)}
-
     snapshot = %{
       basis: "retained_local_records",
       as_of: DateTime.to_iso8601(as_of),
       quotes: section(quotes),
       conditional_orders: section(orders),
       portfolio_activity: section(portfolio),
-      ingestion: section(ingestion),
-      jobs: section(jobs)
+      ingestion: section(ingestion)
     }
 
-    if include_daily, do: Map.put(snapshot, :daily, daily_activity(as_of)), else: snapshot
+    if include_daily do
+      Map.merge(snapshot, daily_activity(as_of))
+    else
+      Map.put(
+        snapshot,
+        :jobs,
+        section(%{by_state: grouped_counts(Oban.Job, :state, @job_states)})
+      )
+    end
   end
 
   defp daily_activity(as_of) do
     today = DateTime.to_date(as_of)
     first_day = Date.add(today, 1 - @daily_days)
     first_timestamp = DateTime.new!(first_day, ~T[00:00:00.000000], "Etc/UTC")
+    league_searches = league_search_counts(first_day, today)
 
     series = [
       purchases: daily_counts(Purchase, :completed_at, first_timestamp, as_of),
@@ -87,26 +121,37 @@ defmodule FootballMarket.BusinessMetrics do
           first_timestamp,
           as_of
         ),
-      completed_jobs:
-        daily_counts(
-          from(j in Oban.Job, where: j.state == "completed"),
-          :completed_at,
-          first_timestamp,
-          as_of
-        ),
-      discarded_jobs:
-        daily_counts(
-          from(j in Oban.Job, where: j.state == "discarded"),
-          :discarded_at,
-          first_timestamp,
-          as_of
-        )
+      league_searches: total_searches_by(league_searches, :day)
     ]
 
-    for date <- Date.range(first_day, today) do
-      Map.new(series, fn {key, counts} -> {key, Map.get(counts, date, 0)} end)
-      |> Map.put(:date, date)
-    end
+    daily =
+      for date <- Date.range(first_day, today) do
+        Map.new(series, fn {key, counts} -> {key, Map.get(counts, date, 0)} end)
+        |> Map.put(:date, date)
+      end
+
+    ranking =
+      league_searches
+      |> total_searches_by(:name)
+      |> Enum.sort_by(fn {name, count} -> {-count, name} end)
+
+    %{daily: daily, league_searches: ranking}
+  end
+
+  defp league_search_counts(first_day, today) do
+    Repo.all(
+      from s in @league_search_counts,
+        join: l in League,
+        on: s.league_id == l.id,
+        where: s.day >= type(^first_day, :date) and s.day <= type(^today, :date),
+        select: %{day: s.day, name: l.name, searches: s.searches}
+    )
+  end
+
+  defp total_searches_by(searches, key) do
+    Enum.reduce(searches, %{}, fn row, totals ->
+      Map.update(totals, Map.fetch!(row, key), row.searches, &(&1 + row.searches))
+    end)
   end
 
   # Ecto's UTC datetime columns are stored as timestamps without a time zone.

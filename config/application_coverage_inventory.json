@@ -566,6 +566,12 @@
       "reason": "Database migration or repo asset, not application implementation: priv/repo/migrations/20261128000000_create_market_registration_credits.exs."
     },
     {
+      "path": "priv/repo/migrations/20261201000000_create_league_search_counts.exs",
+      "role": "migration",
+      "disposition": "exclude",
+      "reason": "Database migration or repo asset, not application implementation: priv/repo/migrations/20261201000000_create_league_search_counts.exs."
+    },
+    {
       "path": "scripts/application_coverage_native.exs",
       "role": "script",
       "disposition": "exclude",

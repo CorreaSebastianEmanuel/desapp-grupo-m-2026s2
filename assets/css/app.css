@@ -735,7 +735,6 @@ tfoot { background: #f4f8f1; font-weight: 650; }
 .business-metrics-daily-legend li::before { content: ""; width: 8px; height: 8px; border-radius: 2px; background: var(--series-color); }
 .business-metrics-daily-grid [data-series] { --series-color: var(--green); }
 .business-metrics-daily-grid [data-series="sales"] { --series-color: #386bb5; }
-.business-metrics-daily-grid [data-series="discarded_jobs"] { --series-color: #a84335; }
 .business-metrics-days { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; margin: 12px 0 0; text-align: center; font-variant-numeric: tabular-nums; }
 .business-metrics-days li { display: flex; flex-direction: column-reverse; min-width: 0; }
 .business-metrics-day { display: block; padding: 5px 0 0; color: var(--muted); font-size: 10px; }

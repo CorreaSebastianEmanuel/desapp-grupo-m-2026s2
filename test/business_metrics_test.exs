@@ -186,38 +186,27 @@ defmodule FootballMarketWeb.BusinessMetricsTest do
 
     %{rows: [[now]]} = Repo.query!("SELECT transaction_timestamp()")
     today = DateTime.to_date(now)
-    first = DateTime.new!(Date.add(today, -6), ~T[00:00:00.000000], "Etc/UTC")
-    before_window = DateTime.add(first, -1, :microsecond)
-    after_cutoff = DateTime.add(now, 3600, :second)
+    first_day = Date.add(today, -6)
+    league_id = Ecto.UUID.dump!(market.season.league_id)
 
-    for timestamp <- [first, before_window, after_cutoff] do
-      Repo.insert!(%Oban.Job{
-        state: "completed",
-        queue: "default",
-        worker: "DailyProbe",
-        inserted_at: before_window,
-        completed_at: timestamp
-      })
-    end
+    Repo.insert_all("league_search_counts", [
+      %{day: Date.add(first_day, -1), league_id: league_id, searches: 10},
+      %{day: first_day, league_id: league_id, searches: 3},
+      %{day: Date.add(first_day, 2), league_id: league_id, searches: 2},
+      %{day: Date.add(today, 1), league_id: league_id, searches: 10}
+    ])
 
-    Repo.insert!(%Oban.Job{
-      state: "discarded",
-      queue: "default",
-      worker: "DailyProbe",
-      inserted_at: before_window,
-      discarded_at: DateTime.add(first, 2, :day)
-    })
+    assert {:ok, %{daily: daily, league_searches: [{"Premier League", 5}]}} =
+             BusinessMetrics.dashboard_snapshot(actor_for(market.admin))
 
-    assert {:ok, %{daily: daily}} = BusinessMetrics.dashboard_snapshot(actor_for(market.admin))
-    assert Enum.map(daily, & &1.date) == Enum.to_list(Date.range(DateTime.to_date(first), today))
-    assert Enum.map(daily, & &1.completed_jobs) == [1, 0, 0, 0, 0, 0, 0]
-    assert Enum.map(daily, & &1.discarded_jobs) == [0, 0, 1, 0, 0, 0, 0]
+    assert Enum.map(daily, & &1.date) == Enum.to_list(Date.range(first_day, today))
+    assert Enum.map(daily, & &1.league_searches) == [3, 0, 2, 0, 0, 0, 0]
     assert Enum.sum(Enum.map(daily, & &1.purchases)) == 1
     assert Enum.sum(Enum.map(daily, & &1.sales)) == 1
     assert Enum.sum(Enum.map(daily, & &1.performance_quotes)) == 1
   end
 
-  test "one dashboard snapshot excludes trades and jobs committed between its aggregate reads" do
+  test "one dashboard snapshot excludes trades and searches committed between its aggregate reads" do
     market = create_tradable_market!()
     actor = actor_for(market.admin)
     {:ok, before_snapshot} = BusinessMetrics.dashboard_snapshot(actor)
@@ -245,25 +234,20 @@ defmodule FootballMarketWeb.BusinessMetricsTest do
                  request_key: "concurrent-metrics"
                })
 
-      Repo.insert!(%Oban.Job{
-        state: "completed",
-        queue: "default",
-        worker: "PrivateWorker",
-        completed_at: DateTime.utc_now()
-      })
+      assert :ok = BusinessMetrics.record_league_search(market.season.league_id)
     after
       send(reader, :continue_snapshot)
     end
 
     assert {:ok, snapshot} = Task.await(task, 5000)
     assert snapshot.portfolio_activity == before_snapshot.portfolio_activity
-    assert snapshot.jobs == before_snapshot.jobs
+    assert snapshot.league_searches == before_snapshot.league_searches
     assert snapshot.daily == before_snapshot.daily
     :telemetry.detach(handler)
     {:ok, later} = BusinessMetrics.dashboard_snapshot(actor)
     assert later.portfolio_activity.counts.purchases == %{count: 1, token_quantity: 2}
-    assert later.jobs.counts.by_state["completed"] == 1
-    assert Enum.sum(Enum.map(later.daily, & &1.completed_jobs)) == 1
+    assert later.league_searches == [{"Premier League", 1}]
+    assert Enum.sum(Enum.map(later.daily, & &1.league_searches)) == 1
     assert Enum.sum(Enum.map(later.daily, & &1.purchases)) == 1
   end
 
